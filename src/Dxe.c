@@ -339,8 +339,9 @@ static UINTN BuildSsdt(UINT8 *Buffer, UINTN Capacity) {
   UINT8 *OutFieldPkg;
   UINT8 *MethodPkg;
   UINT8 Wdg[20];
-
-  if (Capacity < sizeof(gSsdt)) {
+  /* ACPI's DWordConst must not silently truncate a 64-bit mailbox PA. */
+  if (Capacity < sizeof(gSsdt) || gMailboxPhysical == 0 ||
+      gMailboxPhysical > 0xFFFFFFFFULL - (MAILBOX_SIZE - 1ULL)) {
     return 0;
   }
   ZeroMem(Buffer, Capacity);
@@ -466,8 +467,10 @@ static EFI_STATUS AllocateMailbox(VOID) {
   if (gMailboxPhysical != 0) {
     return EFI_SUCCESS;
   }
+  /* SSDT uses 32-bit physical address constants; keep the mailbox below 4 GiB. */
+  gMailboxPhysical = 0xFFFFFFFFULL;
   Status = gSystemTable->BootServices->AllocatePages(
-      AllocateAnyPages, EFI_RUNTIME_SERVICES_DATA, Pages, &gMailboxPhysical);
+      AllocateMaxAddress, EFI_RUNTIME_SERVICES_DATA, Pages, &gMailboxPhysical);
   if (EFI_ERROR(Status)) {
     return Status;
   }
@@ -783,6 +786,31 @@ static VOID RegisterRetryTimer(VOID) {
   }
 }
 
+static VOID RegisterSmmReadyToLockNotify(VOID) {
+  static VOID *Registration = 0;
+  EFI_STATUS Status;
+  EFI_EVENT Event = 0;
+
+  if (Registration != 0 || gConfigured != 0) {
+    return;
+  }
+  Status = gSystemTable->BootServices->CreateEvent(
+      EVT_NOTIFY_SIGNAL, TPL_CALLBACK, RetrySetup, 0, &Event);
+  if (EFI_ERROR(Status)) {
+    LogStatus("dxe smm ready to lock notify create failed ", Status);
+    return;
+  }
+  Status = gSystemTable->BootServices->RegisterProtocolNotify(
+      &gEfiSmmReadyToLockProtocolGuid, Event, &Registration);
+  if (EFI_ERROR(Status)) {
+    gSystemTable->BootServices->CloseEvent(Event);
+    Registration = 0;
+    LogStatus("dxe smm ready to lock notify failed ", Status);
+  } else {
+    Log("dxe smm ready to lock notify registered\n");
+  }
+}
+
 static VOID RegisterSmmCommNotify(VOID) {
   EFI_STATUS Status;
 
@@ -894,6 +922,7 @@ EFI_STATUS EFIAPI DxeEntry(EFI_HANDLE ImageHandle,
     RegisterReadyToBootRetry();
     RegisterSmmCommNotify();
     RegisterAcpiNotify();
+    RegisterSmmReadyToLockNotify();  // ← add this
   }
   DebugRecord(DBG_DXE_DONE, EFI_SUCCESS, gWmiInstalled, gConfigured,
               gConfigureAttempts);

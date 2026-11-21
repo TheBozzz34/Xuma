@@ -339,8 +339,9 @@ static UINTN BuildSsdt(UINT8 *Buffer, UINTN Capacity) {
   UINT8 *OutFieldPkg;
   UINT8 *MethodPkg;
   UINT8 Wdg[20];
-
-  if (Capacity < sizeof(gSsdt)) {
+  /* ACPI's DWordConst must not silently truncate a 64-bit mailbox PA. */
+  if (Capacity < sizeof(gSsdt) || gMailboxPhysical == 0 ||
+      gMailboxPhysical > 0xFFFFFFFFULL - (MAILBOX_SIZE - 1ULL)) {
     return 0;
   }
   ZeroMem(Buffer, Capacity);
@@ -466,8 +467,10 @@ static EFI_STATUS AllocateMailbox(VOID) {
   if (gMailboxPhysical != 0) {
     return EFI_SUCCESS;
   }
+  /* SSDT uses 32-bit physical address constants; keep the mailbox below 4 GiB. */
+  gMailboxPhysical = 0xFFFFFFFFULL;
   Status = gSystemTable->BootServices->AllocatePages(
-      AllocateAnyPages, EFI_RUNTIME_SERVICES_DATA, Pages, &gMailboxPhysical);
+      AllocateMaxAddress, EFI_RUNTIME_SERVICES_DATA, Pages, &gMailboxPhysical);
   if (EFI_ERROR(Status)) {
     return Status;
   }

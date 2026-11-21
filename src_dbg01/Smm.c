@@ -1024,6 +1024,12 @@ static EFI_STATUS HandleRequest(REQUEST *Request, RESPONSE *Response) {
     gSmmDebugState.RuntimeInvalidMagicCount++;
     return EFI_NOT_FOUND;
   }
+  /* Fail closed until an authenticated, range-restricted write policy exists. */
+  if (Request->Command == CMD_WRITE_PHYS ||
+      Request->Command == CMD_WRITE_VIRT) {
+    Reply(Response, Request, EFI_UNSUPPORTED, 0, 0, 0);
+    return EFI_UNSUPPORTED;
+  }
   if (Request->DataSize > REQUEST_SIZE - 48U) {
     gSmmDebugState.RuntimeInvalidSizeCount++;
     return EFI_INVALID_PARAMETER;
@@ -1315,7 +1321,10 @@ static EFI_STATUS ApplyConfig(CONFIG *Config, const char *Source) {
   if (Config == 0 ||
       Config->Magic != CONFIG_MAGIC ||
       Config->MailboxPhysical == 0 ||
-      Config->MailboxSize < MAILBOX_SIZE) {
+      (Config->MailboxPhysical & (PAGE_SIZE - 1ULL)) != 0 ||
+      Config->MailboxPhysical > 0xFFFFFFFFULL - (MAILBOX_SIZE - 1ULL) ||
+      Config->MailboxSize != MAILBOX_SIZE ||
+      Config->SwSmiValue != SW_SMI_VALUE) {
     Log("smm config rejected from ");
     Log(Source);
     if (Config != 0) {
@@ -1329,6 +1338,13 @@ static EFI_STATUS ApplyConfig(CONFIG *Config, const char *Source) {
     Log("\n");
     DebugSmm(DBG_SMM_CONFIG_APPLIED, EFI_INVALID_PARAMETER);
     return EFI_INVALID_PARAMETER;
+  }
+  /* Repeated delivery is allowed only when configuration is identical. */
+  if (gSwHandle != 0) {
+    return Config->MailboxPhysical == gMailboxPhysical &&
+                   Config->MailboxSize == gMailboxSize &&
+                   Config->SwSmiValue == gSwSmiValue
+               ? EFI_SUCCESS : EFI_UNSUPPORTED;
   }
   gMailboxPhysical = Config->MailboxPhysical;
   gMailboxSize = Config->MailboxSize;
@@ -1350,14 +1366,19 @@ static EFI_STATUS ApplyConfig(CONFIG *Config, const char *Source) {
 }
 
 static EFI_STATUS EFIAPI ConfigCommHandler(EFI_HANDLE DispatchHandle,
-                                           const VOID *Context,
-                                           VOID *CommBuffer,
-                                           UINTN *CommBufferSize) {
+                                            const VOID *Context,
+                                            VOID *CommBuffer,
+                                            UINTN *CommBufferSize) {
+  CONFIG LocalConfig;
   (void)DispatchHandle;
   (void)Context;
-  (void)CommBufferSize;
+  if (CommBuffer == 0 || CommBufferSize == 0 ||
+      *CommBufferSize != sizeof(LocalConfig)) {
+    return EFI_INVALID_PARAMETER;
+  }
+  CopyMemLocal(&LocalConfig, CommBuffer, sizeof(LocalConfig));
   Log("smm config comm received\n");
-  return ApplyConfig((CONFIG *)CommBuffer, "comm");
+  return ApplyConfig(&LocalConfig, "comm");
 }
 
 static EFI_STATUS RegisterConfigComm(VOID) {
