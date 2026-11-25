@@ -1,10 +1,51 @@
-# SmmMem
+# Xuma is a fork of SmmMem, providing driverless Windows memory access through System Management Mode (SMM) with a user-mode API.
 
-Driverless Windows memory access through System Management Mode (SMM) with a user-mode API.
+## Changes in Xuma:
+
+### Security & Correctness
+
+1. ApplyConfig validation hardened via four new checks:
+   - Page-alignment of mailbox address (& (PAGE_SIZE - 1ULL) != 0)
+   - Upper-bound overflow guard (> 0xFFFFFFFFULL - (MAILBOX_SIZE - 1ULL))
+   - Exact size match (!= MAILBOX_SIZE rather than < MAILBOX_SIZE)
+   - SwSmiValue must match the compiled-in SW_SMI_VALUE
+
+2. Idempotency guard added in ApplyConfig
+   - If gSwHandle != 0 the second delivery is now only accepted if the config is byte-for-byte identical, preventing silent mailbox reassignment.
+
+3. ConfigCommHandle TOCTOU fixed
+   - The raw CommBuffer pointer is no longer passed directly into ApplyConfig. It is now snapshotted into a local LocalConfig first, and a size check on CommBufferSize is enforced before the copy.
+
+4. InitSmm null pointer fix
+   - An explicit null check for SmmBase->GetSmstLocation before calling it was added, preventing a crash on a malformed protocol.
+
+### Diagnostics
+1. New two-tier init trace system
+   - gInitTrace, gSmstValidated, gInitTraceName, SetDebugVariableWithAttributes, and InitRecord are all new. This captures the entire initialization sequence into a non-NV EFI variable so it survives to OS runtime without being mistaken for stale data from a previous boot.
+
+2. DebugSmm now also calls InitRecord
+   - Every SMM stage transition is recorded into the init trace in addition to updating the debug state variable.
+
+3. InitSmm fully instrumented
+   - InitRecord calls added at every step: system table check, SmmBase locate, GetSmstLocation call, and SMST validation. 
+
+4. RegisterSwSmi early exits now logged
+   - The already-registered and dispatch-unavailable branches now call DebugSmm before returning. 
+
+5. ConfigCommHandler and ConfigureFromPublishedTable now logged
+    - InitRecord calls added at every outcome in both functions.
+
+6. RuntimeRecord no-op stubs added when ENABLE_RUNTIME_TRACE is 0
+
+### SmmEntry restructured
+   1. CommStatus variable introduced so a RegisterConfigComm failure is no longer silently discarded by the subsequent ConfigureFromPublishedTable call
+   2. gInitTrace is zeroed and initialized with magic and build string before anything else runs
+   3. Entry is recorded via InitRecord with __rdtsc() to timestamp the invocation, rather than a bare DebugSmm call
+   4. SerialInit moved to after the entry record rather than before it
 
 ## Overview
 
-SmmMem exposes a small Windows client API that can read, write, translate, and resolve memory without installing a kernel driver. The user-mode client talks to an ACPI WMI method, which copies a request into a shared mailbox and rings a software SMI doorbell. The SMM handler then performs the requested operation from Ring −2 and writes the response back to the mailbox.
+Xuma exposes a small Windows client API that can read, write, translate, and resolve memory without installing a kernel driver. The user-mode client talks to an ACPI WMI method, which copies a request into a shared mailbox and rings a software SMI doorbell. The SMM handler then performs the requested operation from Ring −2 and writes the response back to the mailbox.
 
 ## Table of Contents
 
@@ -243,23 +284,34 @@ cl /nologo /W4 /O2 /DUNICODE /D_UNICODE /DAPI_ONLY app.c src\Client.c
 
 ## Firmware Installation
 
-1. Build the DXE and SMM binaries.
-2. Insert `Dxe.efi` and `Smm.efi` into firmware for a target board that supports PI SMM.
-3. Flash the modified firmware.
-4. Boot Windows and monitor serial output for mailbox allocation, SSDT/WMI installation, SMM configuration, and SW SMI registration.
-5. Run a user-mode client that calls `Init()` before issuing requests.
+Step 1: Building DXE and SMM FFS Files
 
-The DXE module is responsible for the mailbox and ACPI/WMI doorbell. The SMM module performs the actual memory work.
+Prerequisites
+1. Dxe.efi and Smm.efi built into the output directory (default Work\build_debug04), compile with build.cmd in a Developer Command Prompt
+2. EDK2 BaseTools on your machine. The build tool looks for GenSec.exe / GenFfs.exe in %TOOLS%, falling back to D:\edk2\BaseTools\Bin\Win32.
 
-## Platform Notes
 
-The codebase is written for:
+```powershell
+.\build.ps1 [-OutputDirectory <path>] [-ToolsDirectory <path>]
+```
 
-- x64 UEFI firmware
-- PI SMM implementations similar to AMI Aptio V environments
-- Windows 10 or Windows 11 on the target OS side
+The script performs two actions:
 
-The original project notes mention testing on an ASUS TUF X870 / AMD AM5 platform, with expected portability to Intel platforms that expose equivalent SMM services.
+1. Wraps Dxe.efi in a PE32 section and packages it as a DRIVER-type FFS (Dxe.ffs, GUID F71F7F8D-4DDF-4B33-A5AF-6CBFDBF7FCEE).
+2. Generates an always-TRUE SMM DEPEX (0x06 0x08 = TRUE, END), wraps Smm.efi in a PE32 section, and packages both into an SMM-type FFS (Smm.ffs, GUID BED0FFA2-84C8-4521-B17E-7E0AADFD2F20). The DEPEX section is placed first.
+
+Step 2: Flashing
+
+This will be largely dependent on your specific motherboard, but these were the steps I used on an ROG G14 GA401 
+
+1. Boot into a linux USB
+2. Dump the stock firmware twice with `sudo flashrom -p internal -r dump.bin`, compare hashes, if match proceed, otherwise dump again
+3. Open the stock dump in an old version of UEFI tool with editing still enabled
+4. Find a suitable location to insert modules, I placed the DXE module after `AmiHpetTimer` and the SMM module after `AsusUsbChargeSmm`
+5. Save modified image, verify modules look correct and bring over to live linux
+6. Attempt internal flash with `sudo flashrom -p internal -w modified-firmware.bin`
+7. Reboot
+
 
 ## Debug Build (`src_dbg01`)
 
