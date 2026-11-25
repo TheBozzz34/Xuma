@@ -694,7 +694,10 @@ static EFI_STATUS ConfigureSmm(VOID) {
   }
   DebugRecord(DBG_DXE_SMM_LOCATE, EFI_SUCCESS, (UINT64)(UINTN)SmmComm,
               Attempt, 0);
-  CommSize = sizeof(EFI_SMM_COMMUNICATE_HEADER) + sizeof(CONFIG) + 16;
+  /* Data[1] is a placeholder, not part of the fixed communication header.
+     Firmware can derive the handler payload size from this total size. */
+  CommSize = sizeof(EFI_SMM_COMMUNICATE_HEADER) - sizeof(Header->Data) +
+             sizeof(CONFIG);
   CommBuffer = FindSmmCommRegion(CommSize, &OriginalRegionType, LogIt);
   if (CommBuffer == 0) {
     DebugRecord(DBG_DXE_SMM_COMM_REGION, EFI_NOT_FOUND, CommSize, Attempt, 0);

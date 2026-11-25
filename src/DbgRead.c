@@ -36,6 +36,7 @@
 #define REQ_MAGIC 0x5145524D4D5355ULL
 #define RESP_MAGIC 0x5345524D4D5355ULL
 #define CMD_PING 1U
+#define CURRENT_BOOT_TRACE_ATTRIBUTES 0x00000006U
 
 typedef ULONG(WINAPI *WMI_OPEN_BLOCK)(GUID *Guid, DWORD Access, HANDLE *Block);
 typedef ULONG(WINAPI *WMI_EXECUTE_METHOD_W)(HANDLE Block,
@@ -131,10 +132,15 @@ static const char *StageName(uint32_t Stage) {
   case 0x180: return "DXE SMM configured";
   case 0x1FF: return "DXE done";
   case 0x200: return "SMM entry";
+  case 0x201: return "SMM system table";
+  case 0x202: return "SMM Base2 locate";
+  case 0x203: return "SMM SMST discovery";
   case 0x210: return "SMM SMST";
   case 0x220: return "SMM config comm";
+  case 0x221: return "SMM config comm received";
   case 0x230: return "SMM config applied";
   case 0x240: return "SMM SW SMI";
+  case 0x250: return "SMM published config locate";
   case 0x2FF: return "SMM done";
   case 0x300: return "request";
   case 0x310: return "find process name";
@@ -248,9 +254,17 @@ static void PrintTrace(const char *Name, const DEBUG_TRACE *Trace, DWORD Size,
                        DWORD Attributes) {
   uint32_t Count;
   uint32_t Index;
+  DWORD HeaderSize = (DWORD)FIELD_OFFSET(DEBUG_TRACE, Records);
+  DWORD AvailableRecords;
 
   printf("\n%s size=%lu attrs=0x%08lX\n", Name, Size, Attributes);
-  printf("  magic=0x%llX build='%s'\n", Trace->Magic, Trace->Build);
+  if (Size < HeaderSize ||
+      Trace->Magic != 0x45434152544D4D53ULL) {
+    printf("  invalid or truncated trace header\n");
+    return;
+  }
+  printf("  magic=0x%llX build='%.*s'\n", Trace->Magic,
+         (int)sizeof(Trace->Build), Trace->Build);
   printf("  last=0x%X %-28s status=0x%X records=%u\n",
          Trace->LastStage, StageName(Trace->LastStage),
          Trace->LastStatus, Trace->RecordCount);
@@ -258,6 +272,25 @@ static void PrintTrace(const char *Name, const DEBUG_TRACE *Trace, DWORD Size,
   Count = Trace->RecordCount;
   if (Count > DEBUG_RECORD_COUNT) {
     Count = DEBUG_RECORD_COUNT;
+  }
+  AvailableRecords = (Size - HeaderSize) / (DWORD)sizeof(DEBUG_RECORD);
+  if (Count > AvailableRecords) {
+    printf("  truncated record array\n");
+    Count = AvailableRecords;
+  }
+
+  if (strcmp(Name, "SmmMemInitTrace") == 0) {
+    printf("  %s\n", Attributes == CURRENT_BOOT_TRACE_ATTRIBUTES
+        ? "current-boot SMM initialization trace (volatile)"
+        : "unexpected attributes: current-boot freshness unverified");
+    if (Count > 0 && Trace->Records[0].Stage == 0x200) {
+      printf("  entry_tsc=0x%llX\n", Trace->Records[0].Data0);
+    }
+    if (Count > 0) {
+      printf("  %s=0x%llX\n", Count == Trace->RecordCount
+          ? "last_full_status" : "last_available_record_status",
+          Trace->Records[Count - 1].Status);
+    }
   }
 
   for (Index = 0; Index < Count; Index++) {
@@ -419,6 +452,13 @@ int main(void) {
   Size = ReadVariable(L"SmmMemTrace", &Trace, sizeof(Trace), &Attr);
   if (Size != 0) {
     PrintTrace("SmmMemTrace", &Trace, Size, Attr);
+  }
+
+  Size = ReadVariable(L"SmmMemInitTrace", &Trace, sizeof(Trace), &Attr);
+  if (Size != 0) {
+    PrintTrace("SmmMemInitTrace", &Trace, Size, Attr);
+  } else {
+    printf("  No current-boot SMM init trace available; legacy NV state may be stale.\n");
   }
 
   Size = ReadVariable(L"SmmMemRuntimeTrace", &Trace, sizeof(Trace), &Attr);

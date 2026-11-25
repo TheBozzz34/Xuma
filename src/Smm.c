@@ -30,6 +30,7 @@
 #pragma intrinsic(__writecr3)
 #pragma intrinsic(__readmsr)
 #pragma intrinsic(__cpuidex)
+#pragma intrinsic(__rdtsc)
 #pragma function(memset)
 #pragma function(memcpy)
 
@@ -94,6 +95,8 @@ static UINT32 gPebOffset;
 static UINT32 gCr3Offset;
 static UINT64 gPhysMask;
 static DEBUG_STATE gSmmDebugState;
+static DEBUG_TRACE gInitTrace;
+static UINT32 gSmstValidated;
 static DEBUG_TRACE gRuntimeTrace;
 static UINT32 gRuntimeTraceInit;
 static UINT32 gRuntimeTraceActive;
@@ -108,6 +111,8 @@ static UINT64 gMapPd;
 static UINT64 gMapPt;
 static CHAR16 gSmmDebugName[] = {
     'S', 'm', 'm', 'M', 'e', 'm', 'S', 'm', 'm', 'D', 'e', 'b', 'u', 'g', 0};
+static CHAR16 gInitTraceName[] = {
+    'S', 'm', 'm', 'M', 'e', 'm', 'I', 'n', 'i', 't', 'T', 'r', 'a', 'c', 'e', 0};
 static CHAR16 gRuntimeTraceName[] = {
     'S', 'm', 'm', 'M', 'e', 'm', 'R', 'u', 'n', 't', 'i', 'm', 'e',
     'T', 'r', 'a', 'c', 'e', 0};
@@ -145,14 +150,12 @@ static VOID ZeroMem(VOID *Buffer, UINTN Size) {
   }
 }
 
-static VOID SetDebugVariable(CHAR16 *Name, VOID *Data, UINTN Size) {
+static VOID SetDebugVariableWithAttributes(CHAR16 *Name, VOID *Data,
+                                            UINTN Size, UINT32 Attributes) {
   EFI_LOCATE_PROTOCOL Locate;
-  UINT32 Attributes;
 
-  Attributes = EFI_VARIABLE_NON_VOLATILE |
-               EFI_VARIABLE_BOOTSERVICE_ACCESS |
-               EFI_VARIABLE_RUNTIME_ACCESS;
-  if (gSmmVariable == 0 && gSmst != 0 && gSmst->SmmLocateProtocol != 0) {
+  /* Discovery can fail before the returned SMST has been validated. */
+  if (gSmmVariable == 0 && gSmstValidated != 0) {
     Locate = (EFI_LOCATE_PROTOCOL)gSmst->SmmLocateProtocol;
     Locate(&gEfiSmmVariableProtocolGuid, 0, (VOID **)&gSmmVariable);
   }
@@ -167,6 +170,39 @@ static VOID SetDebugVariable(CHAR16 *Name, VOID *Data, UINTN Size) {
   }
 }
 
+static VOID SetDebugVariable(CHAR16 *Name, VOID *Data, UINTN Size) {
+  SetDebugVariableWithAttributes(Name, Data, Size,
+      EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS |
+      EFI_VARIABLE_RUNTIME_ACCESS);
+}
+
+static VOID InitRecord(UINT32 Stage, EFI_STATUS Status, UINT64 Data0,
+                       UINT64 Data1, UINT64 Data2) {
+  DEBUG_RECORD *Record;
+
+  /* Keep the earliest initialization evidence even after later config retries. */
+  if (gInitTrace.RecordCount >= DEBUG_RECORD_COUNT) {
+    return;
+  }
+  Record = &gInitTrace.Records[gInitTrace.RecordCount++];
+  Record->Stage = Stage;
+  Record->Status = Status;
+  Record->Data0 = Data0;
+  Record->Data1 = Data1;
+  Record->Data2 = Data2;
+  gInitTrace.LastStage = Stage;
+  gInitTrace.LastStatus = (UINT32)Status;
+  gSmmDebugState.Magic = DEBUG_MAGIC;
+  gSmmDebugState.MailboxPhysical = gMailboxPhysical;
+  gSmmDebugState.MailboxSize = gMailboxSize;
+  gSmmDebugState.SwSmiValue = gSwSmiValue;
+  gSmmDebugState.SmmConfigured = gSwHandle != 0;
+  gInitTrace.State = gSmmDebugState;
+  /* This new name has never used NV attributes: absence cannot be stale data. */
+  SetDebugVariableWithAttributes(gInitTraceName, &gInitTrace, sizeof(gInitTrace),
+      EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS);
+}
+
 static VOID SaveSmmDebug(VOID) {
   gSmmDebugState.Magic = DEBUG_MAGIC;
   gSmmDebugState.MailboxPhysical = gMailboxPhysical;
@@ -179,6 +215,8 @@ static VOID SaveSmmDebug(VOID) {
 static VOID DebugSmm(UINT32 Stage, EFI_STATUS Status) {
   gSmmDebugState.SmmStage = Stage;
   gSmmDebugState.SmmStatus = (UINT32)Status;
+  InitRecord(Stage, Status, gMailboxPhysical, gMailboxSize,
+             (UINT64)(UINTN)gCommHandle);
   SaveSmmDebug();
 }
 
@@ -226,6 +264,12 @@ static VOID RuntimeRecord(UINT32 Stage, EFI_STATUS Status, UINT64 Data0,
   gRuntimeTrace.Records[Index].Data0 = Data0;
   gRuntimeTrace.Records[Index].Data1 = Data1;
   gRuntimeTrace.Records[Index].Data2 = Data2;
+#else
+  (void)Stage;
+  (void)Status;
+  (void)Data0;
+  (void)Data1;
+  (void)Data2;
 #endif
 }
 
@@ -1616,17 +1660,21 @@ static EFI_STATUS RegisterSwSmi(VOID) {
 
   if (gSwHandle != 0) {
     Log("smm sw smi already registered\n");
+    DebugSmm(DBG_SMM_SW_REGISTERED, EFI_SUCCESS);
     return EFI_SUCCESS;
   }
   Locate = (EFI_LOCATE_PROTOCOL)gSmst->SmmLocateProtocol;
   Status = Locate(&gEfiSmmSwDispatch2ProtocolGuid, 0,
                   (VOID **)&SwDispatch);
   if (EFI_ERROR(Status) || SwDispatch == 0 || SwDispatch->Register == 0) {
+    DebugSmm(DBG_SMM_SW_REGISTERED,
+             EFI_ERROR(Status) ? Status : EFI_NOT_FOUND);
     LogStatus("smm sw dispatch unavailable ",
               EFI_ERROR(Status) ? Status : EFI_NOT_FOUND);
     return EFI_ERROR(Status) ? Status : EFI_NOT_FOUND;
   }
   if ((UINTN)gSwSmiValue > SwDispatch->MaximumSwiValue) {
+    DebugSmm(DBG_SMM_SW_REGISTERED, EFI_INVALID_PARAMETER);
     Log("smm sw value out of range max=0x");
     LogHex(SwDispatch->MaximumSwiValue);
     Log(" requested=0x");
@@ -1673,17 +1721,33 @@ static EFI_STATUS InitSmm(VOID) {
   EFI_STATUS Status;
 
   if (gSystemTable == 0 || gSystemTable->BootServices == 0) {
+    InitRecord(DBG_SMM_SYSTEM_TABLE, EFI_INVALID_PARAMETER,
+               (UINT64)(UINTN)gSystemTable, 0, 0);
     Log("smm system table invalid\n");
     return EFI_INVALID_PARAMETER;
   }
+  InitRecord(DBG_SMM_SYSTEM_TABLE, EFI_SUCCESS,
+             (UINT64)(UINTN)gSystemTable,
+             (UINT64)(UINTN)gSystemTable->BootServices, 0);
   Status = gSystemTable->BootServices->LocateProtocol(
       &gEfiSmmBase2ProtocolGuid, 0, (VOID **)&SmmBase);
+  InitRecord(DBG_SMM_BASE2_LOCATE,
+             EFI_ERROR(Status) ? Status :
+                 (SmmBase == 0 ? EFI_NOT_FOUND : EFI_SUCCESS),
+             (UINT64)(UINTN)SmmBase, Status, 0);
   if (EFI_ERROR(Status) || SmmBase == 0) {
     LogStatus("smm base2 unavailable ",
               EFI_ERROR(Status) ? Status : EFI_NOT_FOUND);
     return EFI_ERROR(Status) ? Status : EFI_NOT_FOUND;
   }
+  if (SmmBase->GetSmstLocation == 0) {
+    InitRecord(DBG_SMM_SMST_DISCOVERY, EFI_NOT_FOUND,
+               (UINT64)(UINTN)SmmBase, 0, 0);
+    return EFI_NOT_FOUND;
+  }
   Status = SmmBase->GetSmstLocation(SmmBase, &gSmst);
+  InitRecord(DBG_SMM_SMST_DISCOVERY, Status,
+             (UINT64)(UINTN)gSmst, 0, 0);
   if (EFI_ERROR(Status)) {
     LogStatus("smm get smst failed ", Status);
     return Status;
@@ -1693,6 +1757,7 @@ static EFI_STATUS InitSmm(VOID) {
     DebugSmm(DBG_SMM_SMST_OK, Status);
     return Status;
   }
+  gSmstValidated = 1;
   DebugSmm(DBG_SMM_SMST_OK, EFI_SUCCESS);
   Log("smm smst ok cpus=0x");
   LogHex(gSmst->NumberOfCpus);
@@ -1759,8 +1824,13 @@ static EFI_STATUS EFIAPI ConfigCommHandler(EFI_HANDLE DispatchHandle,
   (void)Context;
   if (CommBuffer == 0 || CommBufferSize == 0 ||
       *CommBufferSize != sizeof(LocalConfig)) {
+    InitRecord(DBG_SMM_COMM_RECEIVED, EFI_INVALID_PARAMETER,
+               CommBufferSize == 0 ? 0 : *CommBufferSize,
+               sizeof(LocalConfig), (UINT64)(UINTN)CommBuffer);
     return EFI_INVALID_PARAMETER;
   }
+  InitRecord(DBG_SMM_COMM_RECEIVED, EFI_SUCCESS, *CommBufferSize,
+             sizeof(LocalConfig), (UINT64)(UINTN)CommBuffer);
   /* Snapshot the untrusted message to avoid repeated external reads. */
   CopyMemLocal(&LocalConfig, CommBuffer, sizeof(LocalConfig));
   Log("smm config comm received\n");
@@ -1772,10 +1842,12 @@ static EFI_STATUS RegisterConfigComm(VOID) {
 
   if (gCommHandle != 0) {
     Log("smm config comm already registered\n");
+    DebugSmm(DBG_SMM_COMM_REGISTERED, EFI_SUCCESS);
     return EFI_SUCCESS;
   }
   if (gSmst->SmiHandlerRegister == 0) {
     Log("smm config comm register unavailable\n");
+    DebugSmm(DBG_SMM_COMM_REGISTERED, EFI_NOT_FOUND);
     return EFI_NOT_FOUND;
   }
   Status = gSmst->SmiHandlerRegister(ConfigCommHandler, &gConfigCommGuid,
@@ -1794,6 +1866,7 @@ static EFI_STATUS ConfigureFromPublishedTable(VOID) {
   UINTN Index;
 
   if (gSystemTable == 0 || gSystemTable->ConfigurationTable == 0) {
+    InitRecord(DBG_SMM_PUBLISHED_CONFIG, EFI_NOT_FOUND, 0, 0, 0);
     Log("smm published config table unavailable\n");
     return EFI_NOT_FOUND;
   }
@@ -1805,28 +1878,42 @@ static EFI_STATUS ConfigureFromPublishedTable(VOID) {
     }
   }
   if (Config == 0) {
+    InitRecord(DBG_SMM_PUBLISHED_CONFIG, EFI_NOT_FOUND, 0,
+               gSystemTable->NumberOfTableEntries, 0);
     Log("smm published config missing\n");
     return EFI_NOT_FOUND;
   }
+  InitRecord(DBG_SMM_PUBLISHED_CONFIG, EFI_SUCCESS,
+             (UINT64)(UINTN)Config, gSystemTable->NumberOfTableEntries, 0);
   return ApplyConfig(Config, "published");
 }
 
 EFI_STATUS EFIAPI SmmEntry(EFI_HANDLE ImageHandle,
                            EFI_SYSTEM_TABLE *SystemTable) {
   EFI_STATUS Status;
+  EFI_STATUS CommStatus;
+  static const char Build[] = __DATE__ " " __TIME__;
   (void)ImageHandle;
 
   gSystemTable = SystemTable;
+  ZeroMem(&gInitTrace, sizeof(gInitTrace));
+  gInitTrace.Magic = DEBUG_TRACE_MAGIC;
+  CopyMemLocal(gInitTrace.Build, Build, sizeof(Build));
+  /* Entry TSC identifies this invocation; volatility establishes current boot. */
+  InitRecord(DBG_SMM_ENTRY, EFI_SUCCESS, __rdtsc(),
+             (UINT64)(UINTN)ImageHandle, (UINT64)(UINTN)SystemTable);
   SerialInit();
-  DebugSmm(DBG_SMM_ENTRY, EFI_SUCCESS);
   Log("mem smm init\n");
   Status = InitSmm();
   if (!EFI_ERROR(Status)) {
-    Status = RegisterConfigComm();
-    (void)Status;
+    CommStatus = RegisterConfigComm();
     Status = ConfigureFromPublishedTable();
     if (EFI_ERROR(Status)) {
       LogStatus("smm published config failed ", Status);
+    }
+    /* The fallback result must not hide a failed handler registration. */
+    if (EFI_ERROR(CommStatus)) {
+      Status = CommStatus;
     }
   } else {
     LogStatus("smm init failed ", Status);

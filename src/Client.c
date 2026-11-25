@@ -108,6 +108,7 @@ static const wchar_t *gMemInstances[] = {
     NULL};
 
 static STATE g;
+static int gTraceRequests;
 
 static void CloseRaw(void) {
   if (g.CloseBlock != NULL && g.Block != NULL) {
@@ -171,9 +172,34 @@ static int ExecuteStandalone(REQUEST *Request, RESPONSE *Response) {
     OutSize = sizeof(Out);
     Status = g.ExecuteMethod(g.Block, g.Instances[Index], WMI_METHOD_ID,
                              REQUEST_SIZE, Request, &OutSize, Out);
+    if (gTraceRequests) {
+      printf("  command=%u sequence=%llu instance=\"%ls\" WMI=%lu out=%lu\n",
+             Request->Command, Request->Sequence, g.Instances[Index],
+             Status, OutSize);
+      fflush(stdout);
+    }
     if (Status == ERROR_SUCCESS) {
+      if (OutSize < (ULONG)FIELD_OFFSET(RESPONSE, Data) ||
+          OutSize > sizeof(Out)) {
+        if (gTraceRequests) printf("  FAIL: invalid response length\n");
+        return 0;
+      }
       CopyMemory(Response, Out, sizeof(*Response));
-      return Response->Magic == RESP_MAGIC;
+      if (gTraceRequests) {
+        printf("  magic=0x%llX firmware_status=0x%X command=%u sequence=%llu data=%u\n",
+               Response->Magic, Response->Status, Response->Command,
+               Response->Sequence, Response->DataSize);
+        fflush(stdout);
+      }
+      if (Response->Magic != RESP_MAGIC ||
+          Response->Command != Request->Command ||
+          Response->Sequence != Request->Sequence ||
+          Response->DataSize > RESPONSE_DATA_SIZE ||
+          OutSize < (ULONG)FIELD_OFFSET(RESPONSE, Data) + Response->DataSize) {
+        if (gTraceRequests) printf("  FAIL: invalid or stale response\n");
+        return 0;
+      }
+      return 1;
     }
   }
   return 0;
@@ -436,6 +462,141 @@ int Dump(const MODULE_INFO *Module, DUMP_CALLBACK Callback, void *Context) {
 }
 
 #ifndef API_ONLY
+static int CheckRead(const char *Label, const uint8_t *Expected,
+                     const uint8_t *Actual, uint32_t Size) {
+  uint32_t Index;
+
+  for (Index = 0; Index < Size; Index++) {
+    if (Expected[Index] != Actual[Index]) {
+      printf("FAIL: %s mismatch at +0x%X: expected=%02X actual=%02X\n",
+             Label, Index, Expected[Index], Actual[Index]);
+      return 0;
+    }
+  }
+  printf("PASS: %s (%u bytes match)\n", Label, Size);
+  return 1;
+}
+
+static int ReadOnlyMemoryTest(void) {
+  SYSTEM_INFO Info;
+  PROCESS_INFO Process;
+  uint8_t Expected[1024];
+  uint8_t Actual[sizeof(Expected)];
+  uint8_t *Allocation = NULL;
+  uint8_t *Sample;
+  SIZE_T AllocationSize;
+  DWORD OldProtect;
+  DWORD Pid = GetCurrentProcessId();
+  uint32_t Seed = Pid ^ (uint32_t)GetTickCount64();
+  uint32_t Index;
+  uint32_t Done;
+  int Locked = 0;
+  int Ok = 0;
+
+  printf("Read-only SMM memory test: current process PID=%lu\n", Pid);
+  printf("Checking ping...\n");
+  fflush(stdout);
+  if (!Ping()) {
+    printf("FAIL: ping\n");
+    return 0;
+  }
+  printf("PASS: ping\n");
+
+  GetSystemInfo(&Info);
+  if (Info.dwPageSize < sizeof(Expected)) {
+    printf("FAIL: unsupported system page size\n");
+    return 0;
+  }
+  AllocationSize = (SIZE_T)Info.dwPageSize * 2;
+  Allocation = (uint8_t *)VirtualAlloc(NULL, AllocationSize,
+                                      MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+  if (Allocation == NULL) {
+    printf("FAIL: VirtualAlloc error=%lu\n", GetLastError());
+    return 0;
+  }
+  Sample = Allocation + Info.dwPageSize - 128;
+  for (Index = 0; Index < sizeof(Expected); Index++) {
+    Expected[Index] = (uint8_t)((Index * 73U) ^ (Index >> 3) ^ Seed);
+  }
+  /* Initialize only our own scratch allocation, then protect it from writes.
+     All requests sent to firmware below are queries, translations or reads. */
+  CopyMemory(Sample, Expected, sizeof(Expected));
+  if (!VirtualProtect(Allocation, AllocationSize, PAGE_READONLY, &OldProtect)) {
+    printf("FAIL: VirtualProtect error=%lu\n", GetLastError());
+    goto Cleanup;
+  }
+  if (!VirtualLock(Allocation, AllocationSize)) {
+    printf("FAIL: VirtualLock error=%lu (physical-read test requires resident pages)\n",
+           GetLastError());
+    goto Cleanup;
+  }
+  Locked = 1;
+  printf("Sample VA=0x%llX size=%u page_size=%lu (read-only, locked)\n",
+         (uint64_t)(uintptr_t)Sample, (unsigned)sizeof(Expected), Info.dwPageSize);
+
+  printf("Locating current process through SMM...\n");
+  fflush(stdout);
+  if (!FindProcessByPid(Pid, &Process) || Process.Pid != Pid) {
+    printf("FAIL: current-process lookup\n");
+    goto Cleanup;
+  }
+  printf("PASS: process lookup PID=%u CR3=0x%llX\n", Process.Pid, Process.Cr3);
+
+  printf("Reading 64 bytes through ReadVirt...\n");
+  fflush(stdout);
+  memset(Actual, 0, sizeof(Actual));
+  if (!ReadVirt(Pid, (uint64_t)(uintptr_t)Sample, Actual, 64)) {
+    printf("FAIL: ReadVirt (64 bytes)\n");
+    goto Cleanup;
+  }
+  if (!CheckRead("virtual read", Expected, Actual, 64)) goto Cleanup;
+
+  printf("Reading 1024 bytes across a page boundary through ReadVirt...\n");
+  fflush(stdout);
+  memset(Actual, 0, sizeof(Actual));
+  if (!ReadVirt(Pid, (uint64_t)(uintptr_t)Sample, Actual, sizeof(Actual))) {
+    printf("FAIL: ReadVirt (1024 bytes)\n");
+    goto Cleanup;
+  }
+  if (!CheckRead("virtual read across pages and response chunks",
+                 Expected, Actual, sizeof(Actual))) goto Cleanup;
+
+  printf("Translating each page and reading through ReadPhys...\n");
+  fflush(stdout);
+  memset(Actual, 0, sizeof(Actual));
+  for (Done = 0; Done < sizeof(Actual); Done += Index) {
+    uint64_t Va = (uint64_t)(uintptr_t)(Sample + Done);
+    uint64_t Pa;
+    uint32_t PageRemaining = Info.dwPageSize - (uint32_t)(Va % Info.dwPageSize);
+    Index = (uint32_t)sizeof(Actual) - Done;
+    if (Index > PageRemaining) Index = PageRemaining;
+    if (!TranslateVirt(Pid, Va, &Pa)) {
+      printf("FAIL: TranslateVirt at +0x%X\n", Done);
+      goto Cleanup;
+    }
+    if (Pa % Info.dwPageSize != Va % Info.dwPageSize) {
+      printf("FAIL: translated address has inconsistent page offset\n");
+      goto Cleanup;
+    }
+    printf("  VA=0x%llX PA=0x%llX bytes=%u\n", Va, Pa, Index);
+    fflush(stdout);
+    /* Translate separately: consecutive virtual pages need not be physically adjacent. */
+    if (!ReadPhys(Pa, Actual + Done, Index)) {
+      printf("FAIL: ReadPhys at +0x%X\n", Done);
+      goto Cleanup;
+    }
+  }
+  if (!CheckRead("translated physical read", Expected, Actual, sizeof(Actual)))
+    goto Cleanup;
+  Ok = 1;
+
+Cleanup:
+  if (Locked) VirtualUnlock(Allocation, AllocationSize);
+  VirtualFree(Allocation, 0, MEM_RELEASE);
+  printf("%s: read-only memory test\n", Ok ? "PASS" : "FAIL");
+  return Ok;
+}
+
 int wmain(int argc, wchar_t **argv) {
   if (argc == 1 || (argc == 2 && _wcsicmp(argv[1], L"ping") == 0)) {
     int Ok = Init() && Ping();
@@ -443,7 +604,19 @@ int wmain(int argc, wchar_t **argv) {
     Close();
     return Ok ? 0 : 1;
   }
-  printf("Usage: mem-client.exe [ping]\n");
+  if (argc == 2 && _wcsicmp(argv[1], L"readtest") == 0) {
+    int Ok;
+    gTraceRequests = 1;
+    if (!Init()) {
+      printf("FAIL: could not initialize WMI transport\n");
+      Close();
+      return 1;
+    }
+    Ok = ReadOnlyMemoryTest();
+    Close();
+    return Ok ? 0 : 1;
+  }
+  printf("Usage: Client.exe [ping|readtest]\n");
   return 1;
 }
 #endif

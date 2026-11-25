@@ -191,6 +191,17 @@ int main(void) {
 
 When using `Client.c` as a library, define `API_ONLY` so the built-in sample `wmain` is excluded.
 
+To check memory access using only the client's own memory, run the rebuilt
+`src/Work/build_debug04/Client.exe readtest`. It checks ping, locates its current
+PID, and reads a known pattern from a private allocation marked read-only and
+locked in memory. The test compares a 64-byte virtual read, a 1024-byte virtual
+read across a page boundary and multiple response chunks, and physical reads
+after translating each page separately. It sends no firmware memory-write
+commands. Request diagnostics include WMI and firmware statuses; responses must
+match the command, sequence, and advertised payload length. Exit code `0` means
+all comparisons passed; `1` means setup or a test failed. A failed `VirtualLock`
+stops the test before physical reads. This checks only the client's test pages.
+
 ## Building
 
 Open an **x64 Visual Studio Developer Command Prompt** and run one of the build scripts:
@@ -259,6 +270,28 @@ Important variables:
 - `SmmMemDebug`: DXE-side state
 - `SmmMemSmmDebug`: SMM-side state
 - `SmmMemTrace`: rolling trace of DXE stages
+- `SmmMemInitTrace`: current-boot, volatile SMM initialization trace in the
+  `src/` debug build. Records full 64-bit statuses for system-table validation,
+  Base2 lookup, SMST discovery/validation, configuration-handler registration,
+  published-config lookup, configuration application, and SW SMI registration.
+  Includes the SMM build timestamp and entry TSC. Unlike the legacy nonvolatile
+  SMM state, this variable cannot report an earlier boot's initialization.
+
+The current `src/build.cmd` writes to `src/Work/build_debug04` and also runs
+`src/package_debug.ps1` to create `Dxe.ffs` and `Smm.ffs`. Packaging uses
+`GenSec.exe` and `GenFfs.exe` from `%TOOLS%`, defaulting to
+`D:\edk2\BaseTools\Bin\Win32`, with DXE GUID
+`F71F7F8D-4DDF-4B33-A5AF-6CBFDBF7FCEE`, SMM GUID
+`BED0FFA2-84C8-4521-B17E-7E0AADFD2F20`, and a TRUE/END SMM dependency expression.
+Run the rebuilt `DbgRead.exe` after booting with the rebuilt firmware modules
+to read `SmmMemInitTrace`; if unavailable, the reader explicitly warns that
+legacy nonvolatile state may be stale. Trace writes still depend on firmware
+variable services accepting the variable.
+
+The config receipt stage (`0x221`) records the received payload size, expected
+payload size, and payload pointer in its three data fields, including rejected
+messages. For the current x64 layout, DXE sends a `0x30`-byte communication
+message: `0x18` bytes of fixed header followed by the `0x18`-byte configuration.
 
 `DbgRead.exe`:
 
