@@ -1,18 +1,18 @@
 /**
  * MIT License
- * 
+ *
  * Copyright (c) 2026 Rayan Ziani
- * 
+ *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
  * of this software and associated documentation files (the "Software"), to deal
  * in the Software without restriction, including without limitation the rights
  * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
  * copies of the Software, and to permit persons to whom the Software is
  * furnished to do so, subject to the following conditions:
- * 
+ *
  * The above copyright notice and this permission notice shall be included in all
  * copies or substantial portions of the Software.
- * 
+ *
  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
  * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
  * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
@@ -64,7 +64,8 @@ typedef EFI_STATUS(EFIAPI *SMM_ALLOCATE_PAGES)(EFI_ALLOCATE_TYPE Type,
                                                UINT32 MemoryType, UINTN Pages,
                                                EFI_PHYSICAL_ADDRESS *Memory);
 
-struct EFI_SMM_CPU_PROTOCOL {
+struct EFI_SMM_CPU_PROTOCOL
+{
   READ_SAVE_STATE ReadSaveState;
   WRITE_SAVE_STATE WriteSaveState;
 };
@@ -117,71 +118,84 @@ static CHAR16 gRuntimeTraceName[] = {
     'S', 'm', 'm', 'M', 'e', 'm', 'R', 'u', 'n', 't', 'i', 'm', 'e',
     'T', 'r', 'a', 'c', 'e', 0};
 
-static VOID CopyMemLocal(VOID *Destination, const VOID *Source, UINTN Size) {
+static VOID CopyMemLocal(VOID *Destination, const VOID *Source, UINTN Size)
+{
   UINT64 *Dst64 = (UINT64 *)Destination;
   const UINT64 *Src64 = (const UINT64 *)Source;
   UINT8 *Dst8;
   const UINT8 *Src8;
   UINTN Count64 = Size / sizeof(UINT64);
 
-  while (Count64--) {
+  while (Count64--)
+  {
     *Dst64++ = *Src64++;
   }
   Dst8 = (UINT8 *)Dst64;
   Src8 = (const UINT8 *)Src64;
   Size &= 7;
-  while (Size--) {
+  while (Size--)
+  {
     *Dst8++ = *Src8++;
   }
 }
 
-static VOID ZeroMem(VOID *Buffer, UINTN Size) {
+static VOID ZeroMem(VOID *Buffer, UINTN Size)
+{
   UINT64 *Ptr64 = (UINT64 *)Buffer;
   UINTN Count64 = Size / sizeof(UINT64);
   UINT8 *Ptr8;
 
-  while (Count64--) {
+  while (Count64--)
+  {
     *Ptr64++ = 0;
   }
   Ptr8 = (UINT8 *)Ptr64;
   Size &= 7;
-  while (Size--) {
+  while (Size--)
+  {
     *Ptr8++ = 0;
   }
 }
 
 static VOID SetDebugVariableWithAttributes(CHAR16 *Name, VOID *Data,
-                                            UINTN Size, UINT32 Attributes) {
+                                           UINTN Size, UINT32 Attributes)
+{
   EFI_LOCATE_PROTOCOL Locate;
 
   /* Discovery can fail before the returned SMST has been validated. */
-  if (gSmmVariable == 0 && gSmstValidated != 0) {
+  if (gSmmVariable == 0 && gSmstValidated != 0)
+  {
     Locate = (EFI_LOCATE_PROTOCOL)gSmst->SmmLocateProtocol;
     Locate(&gEfiSmmVariableProtocolGuid, 0, (VOID **)&gSmmVariable);
   }
-  if (gSmmVariable != 0 && gSmmVariable->SmmSetVariable != 0) {
+  if (gSmmVariable != 0 && gSmmVariable->SmmSetVariable != 0)
+  {
     gSmmVariable->SmmSetVariable(Name, &gDebugGuid, Attributes, Size, Data);
     return;
   }
   if (gSystemTable != 0 && gSystemTable->RuntimeServices != 0 &&
-      gSystemTable->RuntimeServices->SetVariable != 0) {
+      gSystemTable->RuntimeServices->SetVariable != 0)
+  {
     gSystemTable->RuntimeServices->SetVariable(Name, &gDebugGuid, Attributes,
                                                Size, Data);
   }
 }
 
-static VOID SetDebugVariable(CHAR16 *Name, VOID *Data, UINTN Size) {
+static VOID SetDebugVariable(CHAR16 *Name, VOID *Data, UINTN Size)
+{
   SetDebugVariableWithAttributes(Name, Data, Size,
-      EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS |
-      EFI_VARIABLE_RUNTIME_ACCESS);
+                                 EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS |
+                                     EFI_VARIABLE_RUNTIME_ACCESS);
 }
 
 static VOID InitRecord(UINT32 Stage, EFI_STATUS Status, UINT64 Data0,
-                       UINT64 Data1, UINT64 Data2) {
+                       UINT64 Data1, UINT64 Data2)
+{
   DEBUG_RECORD *Record;
 
   /* Keep the earliest initialization evidence even after later config retries. */
-  if (gInitTrace.RecordCount >= DEBUG_RECORD_COUNT) {
+  if (gInitTrace.RecordCount >= DEBUG_RECORD_COUNT)
+  {
     return;
   }
   Record = &gInitTrace.Records[gInitTrace.RecordCount++];
@@ -200,10 +214,11 @@ static VOID InitRecord(UINT32 Stage, EFI_STATUS Status, UINT64 Data0,
   gInitTrace.State = gSmmDebugState;
   /* This new name has never used NV attributes: absence cannot be stale data. */
   SetDebugVariableWithAttributes(gInitTraceName, &gInitTrace, sizeof(gInitTrace),
-      EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS);
+                                 EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS);
 }
 
-static VOID SaveSmmDebug(VOID) {
+static VOID SaveSmmDebug(VOID)
+{
   gSmmDebugState.Magic = DEBUG_MAGIC;
   gSmmDebugState.MailboxPhysical = gMailboxPhysical;
   gSmmDebugState.MailboxSize = gMailboxSize;
@@ -212,7 +227,8 @@ static VOID SaveSmmDebug(VOID) {
   SetDebugVariable(gSmmDebugName, &gSmmDebugState, sizeof(gSmmDebugState));
 }
 
-static VOID DebugSmm(UINT32 Stage, EFI_STATUS Status) {
+static VOID DebugSmm(UINT32 Stage, EFI_STATUS Status)
+{
   gSmmDebugState.SmmStage = Stage;
   gSmmDebugState.SmmStatus = (UINT32)Status;
   InitRecord(Stage, Status, gMailboxPhysical, gMailboxSize,
@@ -224,17 +240,20 @@ static VOID DebugSmm(UINT32 Stage, EFI_STATUS Status) {
 #define ENABLE_RUNTIME_TRACE 0
 #endif
 
-static VOID InitRuntimeTrace(VOID) {
+static VOID InitRuntimeTrace(VOID)
+{
 #if ENABLE_RUNTIME_TRACE
   static const char Build[] = __DATE__ " " __TIME__;
   UINTN Size = sizeof(Build);
 
-  if (gRuntimeTraceInit != 0) {
+  if (gRuntimeTraceInit != 0)
+  {
     return;
   }
   ZeroMem(&gRuntimeTrace, sizeof(gRuntimeTrace));
   gRuntimeTrace.Magic = DEBUG_TRACE_MAGIC;
-  if (Size > sizeof(gRuntimeTrace.Build)) {
+  if (Size > sizeof(gRuntimeTrace.Build))
+  {
     Size = sizeof(gRuntimeTrace.Build);
   }
   CopyMemLocal(gRuntimeTrace.Build, Build, Size);
@@ -244,14 +263,18 @@ static VOID InitRuntimeTrace(VOID) {
 }
 
 static VOID RuntimeRecord(UINT32 Stage, EFI_STATUS Status, UINT64 Data0,
-                          UINT64 Data1, UINT64 Data2) {
+                          UINT64 Data1, UINT64 Data2)
+{
 #if ENABLE_RUNTIME_TRACE
   UINT32 Index;
 
   InitRuntimeTrace();
-  if (gRuntimeTrace.RecordCount < DEBUG_RECORD_COUNT) {
+  if (gRuntimeTrace.RecordCount < DEBUG_RECORD_COUNT)
+  {
     Index = gRuntimeTrace.RecordCount++;
-  } else {
+  }
+  else
+  {
     Index = DEBUG_RECORD_COUNT - 1;
     CopyMemLocal(&gRuntimeTrace.Records[0], &gRuntimeTrace.Records[1],
                  sizeof(DEBUG_RECORD) * (DEBUG_RECORD_COUNT - 1));
@@ -273,7 +296,8 @@ static VOID RuntimeRecord(UINT32 Stage, EFI_STATUS Status, UINT64 Data0,
 #endif
 }
 
-static VOID RuntimeFlush(VOID) {
+static VOID RuntimeFlush(VOID)
+{
 #if ENABLE_RUNTIME_TRACE
   InitRuntimeTrace();
   gRuntimeTrace.State = gSmmDebugState;
@@ -281,26 +305,31 @@ static VOID RuntimeFlush(VOID) {
 #endif
 }
 
-
-VOID *memset(VOID *Destination, int Value, size_t Size) {
+VOID *memset(VOID *Destination, int Value, size_t Size)
+{
   UINT8 *Dst = (UINT8 *)Destination;
-  while (Size--) {
+  while (Size--)
+  {
     *Dst++ = (UINT8)Value;
   }
   return Destination;
 }
 
-VOID *memcpy(VOID *Destination, const VOID *Source, size_t Size) {
+VOID *memcpy(VOID *Destination, const VOID *Source, size_t Size)
+{
   CopyMemLocal(Destination, Source, Size);
   return Destination;
 }
 
-static BOOLEAN CompareGuid(const EFI_GUID *A, const EFI_GUID *B) {
+static BOOLEAN CompareGuid(const EFI_GUID *A, const EFI_GUID *B)
+{
   const UINT8 *Ap = (const UINT8 *)A;
   const UINT8 *Bp = (const UINT8 *)B;
   UINTN Index;
-  for (Index = 0; Index < sizeof(EFI_GUID); Index++) {
-    if (Ap[Index] != Bp[Index]) {
+  for (Index = 0; Index < sizeof(EFI_GUID); Index++)
+  {
+    if (Ap[Index] != Bp[Index])
+    {
       return 0;
     }
   }
@@ -310,7 +339,8 @@ static BOOLEAN CompareGuid(const EFI_GUID *A, const EFI_GUID *B) {
 #if SERIAL
 static VOID IoWait(VOID) { __outbyte(0x80, 0); }
 
-static VOID SerialInit(VOID) {
+static VOID SerialInit(VOID)
+{
   __outbyte(COM1_PORT + 1, 0x00);
   __outbyte(COM1_PORT + 3, 0x80);
   __outbyte(COM1_PORT + 0, 0x01);
@@ -321,35 +351,44 @@ static VOID SerialInit(VOID) {
   IoWait();
 }
 
-static VOID SerialPutChar(char Ch) {
+static VOID SerialPutChar(char Ch)
+{
   UINTN Guard = 100000;
-  if (Ch == '\n') {
+  if (Ch == '\n')
+  {
     SerialPutChar('\r');
   }
-  while (((__inbyte(COM1_PORT + 5) & 0x20) == 0) && Guard--) {
+  while (((__inbyte(COM1_PORT + 5) & 0x20) == 0) && Guard--)
+  {
   }
   __outbyte(COM1_PORT, (UINT8)Ch);
 }
 
-static VOID Log(const char *Text) {
-  while (*Text) {
+static VOID Log(const char *Text)
+{
+  while (*Text)
+  {
     SerialPutChar(*Text++);
   }
 }
 
-static VOID LogHex(UINT64 Value) {
+static VOID LogHex(UINT64 Value)
+{
   char Hex[] = "0123456789ABCDEF";
   UINTN Shift = 60;
-  for (;;) {
+  for (;;)
+  {
     SerialPutChar(Hex[(Value >> Shift) & 0xFU]);
-    if (Shift == 0) {
+    if (Shift == 0)
+    {
       break;
     }
     Shift -= 4;
   }
 }
 
-static VOID LogStatus(const char *Text, EFI_STATUS Status) {
+static VOID LogStatus(const char *Text, EFI_STATUS Status)
+{
   Log(Text);
   LogHex(Status);
   Log("\n");
@@ -361,65 +400,81 @@ static VOID LogStatus(const char *Text, EFI_STATUS Status) {
 #define LogStatus(Text, Status)
 #endif
 
-static VOID WriteText(char *Out, UINTN OutSize, const char *Text) {
+static VOID WriteText(char *Out, UINTN OutSize, const char *Text)
+{
   UINTN Index;
-  if (OutSize == 0) {
+  if (OutSize == 0)
+  {
     return;
   }
-  for (Index = 0; Index + 1 < OutSize && Text[Index] != 0; Index++) {
+  for (Index = 0; Index + 1 < OutSize && Text[Index] != 0; Index++)
+  {
     Out[Index] = Text[Index];
   }
   Out[Index] = 0;
 }
 
-static char Lower(char Ch) {
-  if (Ch >= 'A' && Ch <= 'Z') {
+static char Lower(char Ch)
+{
+  if (Ch >= 'A' && Ch <= 'Z')
+  {
     return (char)(Ch + ('a' - 'A'));
   }
   return Ch;
 }
 
-static BOOLEAN SameName(const char *A, const char *B) {
-  while (*A != 0 && *B != 0) {
-    if (Lower(*A++) != Lower(*B++)) {
+static BOOLEAN SameName(const char *A, const char *B)
+{
+  while (*A != 0 && *B != 0)
+  {
+    if (Lower(*A++) != Lower(*B++))
+    {
       return 0;
     }
   }
   return *A == 0 && *B == 0;
 }
 
-static UINT64 NameTag(const char *Name) {
+static UINT64 NameTag(const char *Name)
+{
   UINT64 Value = 0;
   UINTN Index;
 
-  if (Name == 0) {
+  if (Name == 0)
+  {
     return 0;
   }
-  for (Index = 0; Index < sizeof(Value) && Name[Index] != 0; Index++) {
+  for (Index = 0; Index < sizeof(Value) && Name[Index] != 0; Index++)
+  {
     Value |= ((UINT64)(UINT8)Name[Index]) << (Index * 8);
   }
   return Value;
 }
 
-static BOOLEAN IsKernelPtr(UINT64 Value) {
+static BOOLEAN IsKernelPtr(UINT64 Value)
+{
   return Value >= 0xFFFF800000000000ULL;
 }
 
-static BOOLEAN IsUserPtr(UINT64 Value) {
+static BOOLEAN IsUserPtr(UINT64 Value)
+{
   return Value >= 0x10000ULL && Value < 0x0000800000000000ULL;
 }
 
 static UINT64 PhysMask(VOID);
 
-static BOOLEAN IsHighPhysicalCopy(UINT64 Address, UINTN Size) {
-  if (Size == 0) {
+static BOOLEAN IsHighPhysicalCopy(UINT64 Address, UINTN Size)
+{
+  if (Size == 0)
+  {
     return 0;
   }
   return Address >= HIGH_PHYS_BASE ||
          Address + Size - 1ULL >= HIGH_PHYS_BASE;
 }
 
-static EFI_STATUS TraceSmmMapping(UINT64 Address, BOOLEAN EnableMissing) {
+static EFI_STATUS TraceSmmMapping(UINT64 Address, BOOLEAN EnableMissing)
+{
   volatile UINT64 *EntryPtr;
   UINT64 Cr3;
   UINT64 Mask;
@@ -442,7 +497,8 @@ static EFI_STATUS TraceSmmMapping(UINT64 Address, BOOLEAN EnableMissing) {
   RuntimeRecord(DBG_RT_SMM_MAP_PML4E, EFI_SUCCESS, (UINT64)(UINTN)EntryPtr,
                 Entry, Index);
   RuntimeFlush();
-  if ((Entry & PTE_PRESENT) == 0) {
+  if ((Entry & PTE_PRESENT) == 0)
+  {
     RuntimeRecord(DBG_RT_SMM_MAP_DONE, EFI_NOT_FOUND, Address, 4, Entry);
     RuntimeFlush();
     return EFI_NOT_FOUND;
@@ -458,10 +514,12 @@ static EFI_STATUS TraceSmmMapping(UINT64 Address, BOOLEAN EnableMissing) {
   RuntimeRecord(DBG_RT_SMM_MAP_PDPTE, EFI_SUCCESS, (UINT64)(UINTN)EntryPtr,
                 Entry, Index);
   RuntimeFlush();
-  if ((Entry & PTE_PRESENT) == 0) {
+  if ((Entry & PTE_PRESENT) == 0)
+  {
     if (EnableMissing != 0 && Address >= HIGH_PHYS_BASE &&
         (Entry & PTE_LARGE) != 0 &&
-        ((Entry & Mask) & HUGE_PAGE_MASK) == (Address & HUGE_PAGE_MASK)) {
+        ((Entry & Mask) & HUGE_PAGE_MASK) == (Address & HUGE_PAGE_MASK))
+    {
       NewEntry = Entry | PTE_PRESENT;
       RuntimeRecord(DBG_RT_SMM_MAP_ENABLE, EFI_SUCCESS,
                     (UINT64)(UINTN)EntryPtr, Entry, NewEntry);
@@ -471,7 +529,8 @@ static EFI_STATUS TraceSmmMapping(UINT64 Address, BOOLEAN EnableMissing) {
       Entry = *EntryPtr;
       RuntimeRecord(DBG_RT_SMM_MAP_RELOAD, EFI_SUCCESS, Cr3, Entry, Index);
       RuntimeFlush();
-      if ((Entry & PTE_PRESENT) != 0) {
+      if ((Entry & PTE_PRESENT) != 0)
+      {
         RuntimeRecord(DBG_RT_SMM_MAP_DONE, EFI_SUCCESS, Address, 3, Entry);
         RuntimeFlush();
         return EFI_SUCCESS;
@@ -481,7 +540,8 @@ static EFI_STATUS TraceSmmMapping(UINT64 Address, BOOLEAN EnableMissing) {
     RuntimeFlush();
     return EFI_NOT_FOUND;
   }
-  if ((Entry & PTE_LARGE) != 0) {
+  if ((Entry & PTE_LARGE) != 0)
+  {
     RuntimeRecord(DBG_RT_SMM_MAP_DONE, EFI_SUCCESS, Address, 3, Entry);
     RuntimeFlush();
     return EFI_SUCCESS;
@@ -497,12 +557,14 @@ static EFI_STATUS TraceSmmMapping(UINT64 Address, BOOLEAN EnableMissing) {
   RuntimeRecord(DBG_RT_SMM_MAP_PDE, EFI_SUCCESS, (UINT64)(UINTN)EntryPtr,
                 Entry, Index);
   RuntimeFlush();
-  if ((Entry & PTE_PRESENT) == 0) {
+  if ((Entry & PTE_PRESENT) == 0)
+  {
     RuntimeRecord(DBG_RT_SMM_MAP_DONE, EFI_NOT_FOUND, Address, 2, Entry);
     RuntimeFlush();
     return EFI_NOT_FOUND;
   }
-  if ((Entry & PTE_LARGE) != 0) {
+  if ((Entry & PTE_LARGE) != 0)
+  {
     RuntimeRecord(DBG_RT_SMM_MAP_DONE, EFI_SUCCESS, Address, 2, Entry);
     RuntimeFlush();
     return EFI_SUCCESS;
@@ -518,7 +580,8 @@ static EFI_STATUS TraceSmmMapping(UINT64 Address, BOOLEAN EnableMissing) {
   RuntimeRecord(DBG_RT_SMM_MAP_PTE, EFI_SUCCESS, (UINT64)(UINTN)EntryPtr,
                 Entry, Index);
   RuntimeFlush();
-  if ((Entry & PTE_PRESENT) == 0) {
+  if ((Entry & PTE_PRESENT) == 0)
+  {
     RuntimeRecord(DBG_RT_SMM_MAP_DONE, EFI_NOT_FOUND, Address, 1, Entry);
     RuntimeFlush();
     return EFI_NOT_FOUND;
@@ -529,7 +592,8 @@ static EFI_STATUS TraceSmmMapping(UINT64 Address, BOOLEAN EnableMissing) {
   return EFI_SUCCESS;
 }
 
-static EFI_STATUS InitMapWindow(BOOLEAN Log) {
+static EFI_STATUS InitMapWindow(BOOLEAN Log)
+{
   SMM_ALLOCATE_PAGES AllocatePages;
   volatile UINT64 *Pml4;
   UINT64 Cr3;
@@ -538,22 +602,28 @@ static EFI_STATUS InitMapWindow(BOOLEAN Log) {
   EFI_STATUS Status;
   UINTN Index;
 
-  if (gMapReady != 0) {
+  if (gMapReady != 0)
+  {
     return EFI_SUCCESS;
   }
-  if (gSmst == 0 || gSmst->SmmAllocatePages == 0) {
+  if (gSmst == 0 || gSmst->SmmAllocatePages == 0)
+  {
     return EFI_UNSUPPORTED;
   }
   Cr3 = __readcr3() & PAGE_MASK;
   Mask = PhysMask();
   Pml4 = (volatile UINT64 *)(UINTN)(Cr3 & Mask);
-  for (Index = 1; Index < 256; Index++) {
-    if ((Pml4[Index] & PTE_PRESENT) == 0) {
+  for (Index = 1; Index < 256; Index++)
+  {
+    if ((Pml4[Index] & PTE_PRESENT) == 0)
+    {
       break;
     }
   }
-  if (Index == 256) {
-    if (Log != 0) {
+  if (Index == 256)
+  {
+    if (Log != 0)
+    {
       RuntimeRecord(DBG_RT_WINDOW_INIT, EFI_OUT_OF_RESOURCES, Cr3, 0, 0);
       RuntimeFlush();
     }
@@ -563,8 +633,10 @@ static EFI_STATUS InitMapWindow(BOOLEAN Log) {
   Memory = 0xFFFFFFFFULL;
   Status = AllocatePages(AllocateMaxAddress, EFI_RUNTIME_SERVICES_DATA, 3,
                          &Memory);
-  if (EFI_ERROR(Status)) {
-    if (Log != 0) {
+  if (EFI_ERROR(Status))
+  {
+    if (Log != 0)
+    {
       RuntimeRecord(DBG_RT_WINDOW_INIT, Status, Cr3, Index, 0);
       RuntimeFlush();
     }
@@ -582,27 +654,31 @@ static EFI_STATUS InitMapWindow(BOOLEAN Log) {
   Pml4[Index] = (gMapPdpt & Mask) | PAGE_TABLE_FLAGS;
   __writecr3(__readcr3());
   gMapReady = 1;
-  if (Log != 0) {
+  if (Log != 0)
+  {
     RuntimeRecord(DBG_RT_WINDOW_INIT, EFI_SUCCESS, gMapWindow, Memory, Index);
     RuntimeFlush();
   }
   return EFI_SUCCESS;
 }
 
-static EFI_STATUS MapWindowPage(UINT64 Address, BOOLEAN Log) {
+static EFI_STATUS MapWindowPage(UINT64 Address, BOOLEAN Log)
+{
   UINT64 Mask;
   UINT64 Entry;
   EFI_STATUS Status;
 
   Status = InitMapWindow(Log);
-  if (EFI_ERROR(Status)) {
+  if (EFI_ERROR(Status))
+  {
     return Status;
   }
   Mask = PhysMask();
   Entry = (Address & Mask) | PAGE_LEAF_FLAGS;
   ((volatile UINT64 *)(UINTN)gMapPt)[0] = Entry;
   __writecr3(__readcr3());
-  if (Log != 0) {
+  if (Log != 0)
+  {
     RuntimeRecord(DBG_RT_WINDOW_MAP, EFI_SUCCESS, gMapWindow, Address, Entry);
     RuntimeFlush();
   }
@@ -610,7 +686,8 @@ static EFI_STATUS MapWindowPage(UINT64 Address, BOOLEAN Log) {
 }
 
 static EFI_STATUS CopyPhysWindow(UINT64 Address, VOID *Buffer, UINTN Size,
-                                 BOOLEAN Write, BOOLEAN Log) {
+                                 BOOLEAN Write, BOOLEAN Log)
+{
   volatile UINT8 *Window;
   UINT8 *Bytes;
   EFI_STATUS Status;
@@ -619,29 +696,38 @@ static EFI_STATUS CopyPhysWindow(UINT64 Address, VOID *Buffer, UINTN Size,
   UINT64 Page;
 
   Bytes = (UINT8 *)Buffer;
-  while (Size != 0) {
+  while (Size != 0)
+  {
     Page = Address & PAGE_MASK;
     Chunk = (UINTN)(PAGE_SIZE - (Address & (PAGE_SIZE - 1)));
-    if (Chunk > Size) {
+    if (Chunk > Size)
+    {
       Chunk = Size;
     }
     Status = MapWindowPage(Page, Log);
-    if (EFI_ERROR(Status)) {
-      if (Log != 0) {
+    if (EFI_ERROR(Status))
+    {
+      if (Log != 0)
+      {
         RuntimeRecord(DBG_RT_WINDOW_DONE, Status, Address, Size, Write);
         RuntimeFlush();
       }
       return Status;
     }
     Window = (volatile UINT8 *)(UINTN)(gMapWindow + (Address & (PAGE_SIZE - 1)));
-    if (Log != 0) {
+    if (Log != 0)
+    {
       RuntimeRecord(DBG_RT_WINDOW_COPY, EFI_SUCCESS, Address, Chunk, Write);
       RuntimeFlush();
     }
-    for (Index = 0; Index < Chunk; Index++) {
-      if (Write) {
+    for (Index = 0; Index < Chunk; Index++)
+    {
+      if (Write)
+      {
         Window[Index] = Bytes[Index];
-      } else {
+      }
+      else
+      {
         Bytes[Index] = Window[Index];
       }
     }
@@ -654,7 +740,8 @@ static EFI_STATUS CopyPhysWindow(UINT64 Address, VOID *Buffer, UINTN Size,
 }
 
 static EFI_STATUS CopyPhys(UINT64 Address, VOID *Buffer, UINTN Size,
-                           BOOLEAN Write) {
+                           BOOLEAN Write)
+{
   SMM_CPU_IO Access;
   EFI_STATUS Status;
   BOOLEAN HighCopy;
@@ -663,8 +750,11 @@ static EFI_STATUS CopyPhys(UINT64 Address, VOID *Buffer, UINTN Size,
   HighCopy = IsHighPhysicalCopy(Address, Size);
   LogHighCopy = (gRuntimeTraceActive != 0 && HighCopy != 0 &&
                  gHighPhysTraceCount < 16);
-  if (HighCopy != 0) {
-    if (LogHighCopy != 0) {
+
+  if (HighCopy != 0)
+  {
+    if (LogHighCopy != 0)
+    {
       RuntimeRecord(DBG_RT_COPY_PHYS, EFI_SUCCESS, Address, Size, Write);
       RuntimeFlush();
       TraceSmmMapping(Address, 0);
@@ -672,45 +762,96 @@ static EFI_STATUS CopyPhys(UINT64 Address, VOID *Buffer, UINTN Size,
     gHighPhysTraceCount++;
     return CopyPhysWindow(Address, Buffer, Size, Write, LogHighCopy);
   }
-  if (gRuntimeTraceActive != 0 && gCopyPhysTraceCount < 32) {
+
+  if (gRuntimeTraceActive != 0 && gCopyPhysTraceCount < 32)
+  {
     RuntimeRecord(DBG_RT_COPY_PHYS, EFI_SUCCESS, Address, Size, Write);
     gCopyPhysTraceCount++;
   }
-  Access = (SMM_CPU_IO)(Write ? gSmst->SmmIo.Mem.Write
-                              : gSmst->SmmIo.Mem.Read);
-  Status = Access(&gSmst->SmmIo, 0, Address, Size, Buffer);
-  if (gRuntimeTraceActive != 0 && EFI_ERROR(Status)) {
+
+  // ====================================================================
+  // OPTIMIZATION: Bypass SmmIo for identity-mapped low physical memory
+  // ====================================================================
+  if (Address < HIGH_PHYS_BASE && (Address + Size) < HIGH_PHYS_BASE)
+  {
+    if (Write)
+    {
+      CopyMemLocal((VOID *)(UINTN)Address, Buffer, Size);
+    }
+    else
+    {
+      CopyMemLocal(Buffer, (VOID *)(UINTN)Address, Size);
+    }
+    return EFI_SUCCESS;
+  }
+
+  // ====================================================================
+  // OPTIMIZATION: Use 64-bit width for SmmIo if we have to use it
+  // ====================================================================
+  Access = (SMM_CPU_IO)(Write ? gSmst->SmmIo.Mem.Write : gSmst->SmmIo.Mem.Read);
+
+  UINTN Count64 = Size / 8;
+  UINTN Remainder = Size % 8;
+  UINT64 *Dest64 = (UINT64 *)Buffer;
+
+  if (Count64 > 0)
+  {
+    // Width 3 = SMM_IO_UINT64
+    Status = Access(&gSmst->SmmIo, 3, Address, Count64, Dest64);
+    if (EFI_ERROR(Status))
+      return Status;
+  }
+
+  if (Remainder > 0)
+  {
+    // Width 0 = SMM_IO_UINT8 for the remainder
+    Status = Access(&gSmst->SmmIo, 0, Address + (Count64 * 8), Remainder, (UINT8 *)Buffer + (Count64 * 8));
+  }
+  else
+  {
+    Status = EFI_SUCCESS;
+  }
+
+  if (gRuntimeTraceActive != 0 && EFI_ERROR(Status))
+  {
     RuntimeRecord(DBG_RT_COPY_PHYS, Status, Address, Size, Write);
     RuntimeFlush();
   }
   return Status;
 }
 
-static UINT64 PhysMask(VOID) {
+static UINT64 PhysMask(VOID)
+{
   int Regs[4];
   UINT32 MaxLeaf;
   UINT32 PhysBits;
   UINT32 CBit;
 
-  if (gPhysMask != 0) {
+  if (gPhysMask != 0)
+  {
     return gPhysMask;
   }
   __cpuidex(Regs, 0x80000000, 0);
   MaxLeaf = (UINT32)Regs[0];
   PhysBits = 52;
-  if (MaxLeaf >= 0x80000008U) {
+  if (MaxLeaf >= 0x80000008U)
+  {
     __cpuidex(Regs, 0x80000008, 0);
     PhysBits = (UINT32)(Regs[0] & 0xFF);
   }
-  if (PhysBits == 0 || PhysBits > 52) {
+  if (PhysBits == 0 || PhysBits > 52)
+  {
     PhysBits = 52;
   }
   gPhysMask = ((1ULL << PhysBits) - 1ULL) & PAGE_MASK;
-  if (MaxLeaf >= 0x8000001FU) {
+  if (MaxLeaf >= 0x8000001FU)
+  {
     __cpuidex(Regs, 0x8000001F, 0);
-    if ((Regs[0] & 1) != 0) {
+    if ((Regs[0] & 1) != 0)
+    {
       CBit = (UINT32)(Regs[1] & 0x3F);
-      if (CBit < 63) {
+      if (CBit < 63)
+      {
         gPhysMask &= ~(1ULL << CBit);
       }
     }
@@ -720,52 +861,62 @@ static UINT64 PhysMask(VOID) {
   return gPhysMask;
 }
 
-static UINT64 PteAddress(UINT64 Entry) {
+static UINT64 PteAddress(UINT64 Entry)
+{
   return Entry & PhysMask();
 }
 
-static EFI_STATUS ReadPhys64(UINT64 Address, UINT64 *Value) {
+static EFI_STATUS ReadPhys64(UINT64 Address, UINT64 *Value)
+{
   return CopyPhys(Address, Value, sizeof(*Value), 0);
 }
 
-static EFI_STATUS TranslateCr3(UINT64 Cr3, UINT64 Va, UINT64 *Pa) {
+static EFI_STATUS TranslateCr3(UINT64 Cr3, UINT64 Va, UINT64 *Pa)
+{
   UINT64 Entry;
   UINT64 Base = Cr3 & PhysMask();
 
-  if (gRuntimeTraceActive != 0 && gTranslateTraceCount < 64) {
+  if (gRuntimeTraceActive != 0 && gTranslateTraceCount < 64)
+  {
     RuntimeRecord(DBG_RT_TRANSLATE, EFI_SUCCESS, Cr3, Va, Base);
     gTranslateTraceCount++;
   }
   if (ReadPhys64(Base + (((Va >> 39) & 0x1FF) * 8), &Entry) != EFI_SUCCESS ||
-      (Entry & PTE_PRESENT) == 0) {
+      (Entry & PTE_PRESENT) == 0)
+  {
     RuntimeRecord(DBG_RT_TRANSLATE, EFI_NOT_FOUND, 1, Va, Base);
     return EFI_NOT_FOUND;
   }
   Base = PteAddress(Entry);
   if (ReadPhys64(Base + (((Va >> 30) & 0x1FF) * 8), &Entry) != EFI_SUCCESS ||
-      (Entry & PTE_PRESENT) == 0) {
+      (Entry & PTE_PRESENT) == 0)
+  {
     RuntimeRecord(DBG_RT_TRANSLATE, EFI_NOT_FOUND, 2, Va, Base);
     return EFI_NOT_FOUND;
   }
-  if ((Entry & PTE_LARGE) != 0) {
+  if ((Entry & PTE_LARGE) != 0)
+  {
     *Pa = (Entry & PhysMask() & 0x000FFFFFC0000000ULL) +
           (Va & 0x3FFFFFFFULL);
     return EFI_SUCCESS;
   }
   Base = PteAddress(Entry);
   if (ReadPhys64(Base + (((Va >> 21) & 0x1FF) * 8), &Entry) != EFI_SUCCESS ||
-      (Entry & PTE_PRESENT) == 0) {
+      (Entry & PTE_PRESENT) == 0)
+  {
     RuntimeRecord(DBG_RT_TRANSLATE, EFI_NOT_FOUND, 3, Va, Base);
     return EFI_NOT_FOUND;
   }
-  if ((Entry & PTE_LARGE) != 0) {
+  if ((Entry & PTE_LARGE) != 0)
+  {
     *Pa = (Entry & PhysMask() & 0x000FFFFFFFE00000ULL) +
           (Va & 0x1FFFFFULL);
     return EFI_SUCCESS;
   }
   Base = PteAddress(Entry);
   if (ReadPhys64(Base + (((Va >> 12) & 0x1FF) * 8), &Entry) != EFI_SUCCESS ||
-      (Entry & PTE_PRESENT) == 0) {
+      (Entry & PTE_PRESENT) == 0)
+  {
     RuntimeRecord(DBG_RT_TRANSLATE, EFI_NOT_FOUND, 4, Va, Base);
     return EFI_NOT_FOUND;
   }
@@ -774,18 +925,23 @@ static EFI_STATUS TranslateCr3(UINT64 Cr3, UINT64 Va, UINT64 *Pa) {
 }
 
 static EFI_STATUS CopyVirtCr3(UINT64 Cr3, UINT64 Va, VOID *Buffer,
-                              UINTN Size, BOOLEAN Write) {
+                              UINTN Size, BOOLEAN Write)
+{
   UINT8 *Bytes = (UINT8 *)Buffer;
-  while (Size != 0) {
+  while (Size != 0)
+  {
     UINT64 Pa;
     UINTN Chunk = (UINTN)(PAGE_SIZE - (Va & (PAGE_SIZE - 1)));
-    if (Chunk > Size) {
+    if (Chunk > Size)
+    {
       Chunk = Size;
     }
-    if (EFI_ERROR(TranslateCr3(Cr3, Va, &Pa))) {
+    if (EFI_ERROR(TranslateCr3(Cr3, Va, &Pa)))
+    {
       return EFI_NOT_FOUND;
     }
-    if (EFI_ERROR(CopyPhys(Pa, Bytes, Chunk, Write))) {
+    if (EFI_ERROR(CopyPhys(Pa, Bytes, Chunk, Write)))
+    {
       return EFI_NOT_FOUND;
     }
     Va += Chunk;
@@ -795,28 +951,36 @@ static EFI_STATUS CopyVirtCr3(UINT64 Cr3, UINT64 Va, VOID *Buffer,
   return EFI_SUCCESS;
 }
 
-static EFI_STATUS ReadVirt64(UINT64 Cr3, UINT64 Va, UINT64 *Value) {
+static EFI_STATUS ReadVirt64(UINT64 Cr3, UINT64 Va, UINT64 *Value)
+{
   return CopyVirtCr3(Cr3, Va, Value, sizeof(*Value), 0);
 }
 
-static EFI_STATUS ReadVirt32(UINT64 Cr3, UINT64 Va, UINT32 *Value) {
+static EFI_STATUS ReadVirt32(UINT64 Cr3, UINT64 Va, UINT32 *Value)
+{
   return CopyVirtCr3(Cr3, Va, Value, sizeof(*Value), 0);
 }
 
-static EFI_STATUS ReadVirt16(UINT64 Cr3, UINT64 Va, UINT16 *Value) {
+static EFI_STATUS ReadVirt16(UINT64 Cr3, UINT64 Va, UINT16 *Value)
+{
   return CopyVirtCr3(Cr3, Va, Value, sizeof(*Value), 0);
 }
 
-static EFI_STATUS ReadAscii(UINT64 Cr3, UINT64 Va, char *Out, UINTN OutSize) {
+static EFI_STATUS ReadAscii(UINT64 Cr3, UINT64 Va, char *Out, UINTN OutSize)
+{
   UINTN Index;
-  if (OutSize == 0) {
+  if (OutSize == 0)
+  {
     return EFI_INVALID_PARAMETER;
   }
-  for (Index = 0; Index + 1 < OutSize; Index++) {
-    if (CopyVirtCr3(Cr3, Va + Index, &Out[Index], 1, 0) != EFI_SUCCESS) {
+  for (Index = 0; Index + 1 < OutSize; Index++)
+  {
+    if (CopyVirtCr3(Cr3, Va + Index, &Out[Index], 1, 0) != EFI_SUCCESS)
+    {
       return EFI_NOT_FOUND;
     }
-    if (Out[Index] == 0) {
+    if (Out[Index] == 0)
+    {
       return EFI_SUCCESS;
     }
   }
@@ -825,7 +989,8 @@ static EFI_STATUS ReadAscii(UINT64 Cr3, UINT64 Va, char *Out, UINTN OutSize) {
 }
 
 static EFI_STATUS ReadUnicodeName(UINT64 Cr3, UINT64 StringAddress,
-                                  char *Out, UINTN OutSize) {
+                                  char *Out, UINTN OutSize)
+{
   UINT16 Length;
   UINT64 Buffer;
   UINTN Count;
@@ -833,16 +998,20 @@ static EFI_STATUS ReadUnicodeName(UINT64 Cr3, UINT64 StringAddress,
 
   if (ReadVirt16(Cr3, StringAddress, &Length) != EFI_SUCCESS ||
       ReadVirt64(Cr3, StringAddress + 8, &Buffer) != EFI_SUCCESS ||
-      Buffer == 0 || OutSize == 0) {
+      Buffer == 0 || OutSize == 0)
+  {
     return EFI_NOT_FOUND;
   }
   Count = Length / 2;
-  if (Count + 1 > OutSize) {
+  if (Count + 1 > OutSize)
+  {
     Count = OutSize - 1;
   }
-  for (Index = 0; Index < Count; Index++) {
+  for (Index = 0; Index < Count; Index++)
+  {
     UINT16 Ch;
-    if (ReadVirt16(Cr3, Buffer + Index * 2, &Ch) != EFI_SUCCESS) {
+    if (ReadVirt16(Cr3, Buffer + Index * 2, &Ch) != EFI_SUCCESS)
+    {
       return EFI_NOT_FOUND;
     }
     Out[Index] = (char)(Ch & 0xFF);
@@ -853,19 +1022,22 @@ static EFI_STATUS ReadUnicodeName(UINT64 Cr3, UINT64 StringAddress,
 
 static EFI_STATUS ReadLdrEntry(UINT64 Cr3, UINT64 Link, UINT32 Bias,
                                char *Name, UINTN NameSize, UINT64 *Base,
-                               UINT32 *Size) {
+                               UINT32 *Size)
+{
   if (ReadVirt64(Cr3, Link + 0x30 - Bias, Base) != EFI_SUCCESS ||
       ReadVirt32(Cr3, Link + 0x40 - Bias, Size) != EFI_SUCCESS ||
       !IsUserPtr(*Base) ||
       ReadUnicodeName(Cr3, Link + 0x58 - Bias, Name, NameSize) !=
-          EFI_SUCCESS) {
+          EFI_SUCCESS)
+  {
     return EFI_NOT_FOUND;
   }
   return EFI_SUCCESS;
 }
 
 static EFI_STATUS ResolveExport(UINT64 Cr3, UINT64 Base, const char *Name,
-                                UINT64 *Address) {
+                                UINT64 *Address)
+{
   UINT16 Mz;
   UINT32 Pe;
   UINT32 Sig;
@@ -882,7 +1054,8 @@ static EFI_STATUS ResolveExport(UINT64 Cr3, UINT64 Base, const char *Name,
       ReadVirt32(Cr3, Base + 0x3C, &Pe) != EFI_SUCCESS ||
       ReadVirt32(Cr3, Base + Pe, &Sig) != EFI_SUCCESS ||
       Sig != 0x00004550 ||
-      ReadVirt16(Cr3, Base + Pe + 0x18, &Magic) != EFI_SUCCESS) {
+      ReadVirt16(Cr3, Base + Pe + 0x18, &Magic) != EFI_SUCCESS)
+  {
     return EFI_NOT_FOUND;
   }
   DirOffset = Base + Pe + 0x18 + (Magic == 0x20B ? 0x70 : 0x60);
@@ -891,29 +1064,35 @@ static EFI_STATUS ResolveExport(UINT64 Cr3, UINT64 Base, const char *Name,
       ReadVirt32(Cr3, Base + ExportRva + 0x18, &Names) != EFI_SUCCESS ||
       ReadVirt32(Cr3, Base + ExportRva + 0x1C, &FunctionsRva) != EFI_SUCCESS ||
       ReadVirt32(Cr3, Base + ExportRva + 0x20, &NamesRva) != EFI_SUCCESS ||
-      ReadVirt32(Cr3, Base + ExportRva + 0x24, &OrdinalsRva) != EFI_SUCCESS) {
+      ReadVirt32(Cr3, Base + ExportRva + 0x24, &OrdinalsRva) != EFI_SUCCESS)
+  {
     return EFI_NOT_FOUND;
   }
-  if (Names > 65536) {
+  if (Names > 65536)
+  {
     Names = 65536;
   }
-  for (Index = 0; Index < Names; Index++) {
+  for (Index = 0; Index < Names; Index++)
+  {
     UINT32 NameRva;
     UINT16 Ordinal;
     UINT32 FunctionRva;
     char ExportName[128];
     if (ReadVirt32(Cr3, Base + NamesRva + Index * 4, &NameRva) != EFI_SUCCESS ||
         ReadAscii(Cr3, Base + NameRva, ExportName, sizeof(ExportName)) !=
-            EFI_SUCCESS) {
+            EFI_SUCCESS)
+    {
       continue;
     }
-    if (!SameName(ExportName, Name)) {
+    if (!SameName(ExportName, Name))
+    {
       continue;
     }
     if (ReadVirt16(Cr3, Base + OrdinalsRva + Index * 2, &Ordinal) !=
             EFI_SUCCESS ||
         ReadVirt32(Cr3, Base + FunctionsRva + Ordinal * 4, &FunctionRva) !=
-            EFI_SUCCESS) {
+            EFI_SUCCESS)
+    {
       return EFI_NOT_FOUND;
     }
     *Address = Base + FunctionRva;
@@ -922,28 +1101,33 @@ static EFI_STATUS ResolveExport(UINT64 Cr3, UINT64 Base, const char *Name,
   return EFI_NOT_FOUND;
 }
 
-static VOID LocateSmmCpu(VOID) {
+static VOID LocateSmmCpu(VOID)
+{
   EFI_LOCATE_PROTOCOL Locate;
 
-  if (gSmmCpu == 0) {
+  if (gSmmCpu == 0)
+  {
     Locate = (EFI_LOCATE_PROTOCOL)gSmst->SmmLocateProtocol;
     Locate(&gEfiSmmCpuProtocolGuid, 0, (VOID **)&gSmmCpu);
   }
 }
 
-static EFI_STATUS ReadSavedCr3(UINTN CpuIndex, UINT64 *Cr3) {
+static EFI_STATUS ReadSavedCr3(UINTN CpuIndex, UINT64 *Cr3)
+{
   LocateSmmCpu();
   if (gSmmCpu != 0 && gSmmCpu->ReadSaveState != 0 &&
       gSmmCpu->ReadSaveState(gSmmCpu, sizeof(*Cr3), SAVE_STATE_CR3,
                              CpuIndex, Cr3) == EFI_SUCCESS &&
-      *Cr3 != 0) {
+      *Cr3 != 0)
+  {
     *Cr3 &= PAGE_MASK;
     return EFI_SUCCESS;
   }
   return EFI_NOT_FOUND;
 }
 
-static BOOLEAN LooksLikeProcessList(UINT64 Eprocess, UINT32 PidOffset) {
+static BOOLEAN LooksLikeProcessList(UINT64 Eprocess, UINT32 PidOffset)
+{
   UINT64 Flink;
   UINT64 Blink;
   UINT64 Back;
@@ -953,27 +1137,32 @@ static BOOLEAN LooksLikeProcessList(UINT64 Eprocess, UINT32 PidOffset) {
       ReadVirt64(gKernelCr3, Eprocess + PidOffset + 16, &Blink) !=
           EFI_SUCCESS ||
       !IsKernelPtr(Flink) || !IsKernelPtr(Blink) ||
-      ReadVirt64(gKernelCr3, Flink + 8, &Back) != EFI_SUCCESS) {
+      ReadVirt64(gKernelCr3, Flink + 8, &Back) != EFI_SUCCESS)
+  {
     return 0;
   }
   return Back == Eprocess + PidOffset + 8;
 }
 
-static EFI_STATUS ResolveListLayout(VOID) {
+static EFI_STATUS ResolveListLayout(VOID)
+{
   UINT32 PidOffset;
 
   RuntimeRecord(DBG_RT_RESOLVE_LIST, EFI_SUCCESS, gSystemProcess, gKernelCr3,
                 0);
-  if (!IsKernelPtr(gSystemProcess)) {
+  if (!IsKernelPtr(gSystemProcess))
+  {
     RuntimeRecord(DBG_RT_RESOLVE_LIST, EFI_NOT_FOUND, gSystemProcess, 0, 1);
     return EFI_NOT_FOUND;
   }
-  for (PidOffset = 0x20; PidOffset < 0x900; PidOffset += 8) {
+  for (PidOffset = 0x20; PidOffset < 0x900; PidOffset += 8)
+  {
     UINT64 Pid;
     if (ReadVirt64(gKernelCr3, gSystemProcess + PidOffset, &Pid) ==
             EFI_SUCCESS &&
         (UINT32)Pid == 4 &&
-        LooksLikeProcessList(gSystemProcess, PidOffset)) {
+        LooksLikeProcessList(gSystemProcess, PidOffset))
+    {
       gPidOffset = PidOffset;
       gLinksOffset = PidOffset + 8;
       RuntimeRecord(DBG_RT_RESOLVE_LIST, EFI_SUCCESS, gPidOffset,
@@ -985,20 +1174,24 @@ static EFI_STATUS ResolveListLayout(VOID) {
   return EFI_NOT_FOUND;
 }
 
-static EFI_STATUS ResolveNameOffset(VOID) {
+static EFI_STATUS ResolveNameOffset(VOID)
+{
   UINT32 Offset;
 
-  if (gNameOffset != 0) {
+  if (gNameOffset != 0)
+  {
     return EFI_SUCCESS;
   }
   RuntimeRecord(DBG_RT_RESOLVE_NAME, EFI_SUCCESS, gSystemProcess, gKernelCr3,
                 0);
-  for (Offset = 0x100; Offset < 0x900; Offset++) {
+  for (Offset = 0x100; Offset < 0x900; Offset++)
+  {
     char Name[NAME_SIZE];
     ZeroMem(Name, sizeof(Name));
     if (CopyVirtCr3(gKernelCr3, gSystemProcess + Offset, Name,
                     sizeof(Name) - 1, 0) == EFI_SUCCESS &&
-        SameName(Name, "System")) {
+        SameName(Name, "System"))
+    {
       gNameOffset = Offset;
       RuntimeRecord(DBG_RT_RESOLVE_NAME, EFI_SUCCESS, gNameOffset,
                     NameTag(Name), 0);
@@ -1009,23 +1202,28 @@ static EFI_STATUS ResolveNameOffset(VOID) {
   return EFI_NOT_FOUND;
 }
 
-static EFI_STATUS ResolveCr3Offset(VOID) {
+static EFI_STATUS ResolveCr3Offset(VOID)
+{
   UINT32 Offset;
 
-  if (gCr3Offset != 0) {
+  if (gCr3Offset != 0)
+  {
     return EFI_SUCCESS;
   }
   RuntimeRecord(DBG_RT_RESOLVE_CR3, EFI_SUCCESS, gSystemProcess, gKernelBase,
                 gKernelCr3);
-  for (Offset = 0x20; Offset < 0x100; Offset += 8) {
+  for (Offset = 0x20; Offset < 0x100; Offset += 8)
+  {
     UINT64 Cr3;
     UINT16 Mz;
     if (ReadVirt64(gKernelCr3, gSystemProcess + Offset, &Cr3) != EFI_SUCCESS ||
-        Cr3 == 0 || (Cr3 & 0xFFFULL) != 0) {
+        Cr3 == 0 || (Cr3 & 0xFFFULL) != 0)
+    {
       continue;
     }
     Cr3 &= PAGE_MASK;
-    if (ReadVirt16(Cr3, gKernelBase, &Mz) == EFI_SUCCESS && Mz == 0x5A4D) {
+    if (ReadVirt16(Cr3, gKernelBase, &Mz) == EFI_SUCCESS && Mz == 0x5A4D)
+    {
       gCr3Offset = Offset;
       RuntimeRecord(DBG_RT_RESOLVE_CR3, EFI_SUCCESS, gCr3Offset, Cr3, Mz);
       return EFI_SUCCESS;
@@ -1035,7 +1233,8 @@ static EFI_STATUS ResolveCr3Offset(VOID) {
   return EFI_NOT_FOUND;
 }
 
-static EFI_STATUS TryKernelCr3(UINT64 Cr3, UINT64 Lstar) {
+static EFI_STATUS TryKernelCr3(UINT64 Cr3, UINT64 Lstar)
+{
   UINT64 Start;
   UINT64 Limit;
   UINT64 Base;
@@ -1047,23 +1246,28 @@ static EFI_STATUS TryKernelCr3(UINT64 Cr3, UINT64 Lstar) {
   Limit = Start > 0x10000000ULL ? Start - 0x10000000ULL : 0;
   RuntimeRecord(DBG_RT_TRY_CR3, EFI_SUCCESS, gKernelCr3, Lstar, Start);
   RuntimeRecord(DBG_RT_KERNEL_SCAN, EFI_SUCCESS, Start, Limit, gKernelCr3);
-  for (Base = Start; Base > Limit; Base -= LARGE_PAGE_SIZE) {
+  for (Base = Start; Base > Limit; Base -= LARGE_PAGE_SIZE)
+  {
     UINT16 Mz;
-    if (gKernelScanTraceCount < 64) {
+    if (gKernelScanTraceCount < 64)
+    {
       RuntimeRecord(DBG_RT_KERNEL_SCAN, EFI_SUCCESS, Base,
                     gKernelScanTraceCount, 0);
       gKernelScanTraceCount++;
     }
-    if (ReadVirt16(gKernelCr3, Base, &Mz) != EFI_SUCCESS || Mz != 0x5A4D) {
+    if (ReadVirt16(gKernelCr3, Base, &Mz) != EFI_SUCCESS || Mz != 0x5A4D)
+    {
       continue;
     }
     RuntimeRecord(DBG_RT_KERNEL_SCAN, EFI_SUCCESS, Base, Mz, 0x5A4D);
     Status = ResolveExport(gKernelCr3, Base, "PsInitialSystemProcess",
                            &Export);
     RuntimeRecord(DBG_RT_KERNEL_SCAN, Status, Base, Export, 1);
-    if (Status == EFI_SUCCESS) {
+    if (Status == EFI_SUCCESS)
+    {
       gKernelBase = Base;
-      if (ReadVirt64(gKernelCr3, Export, &gSystemProcess) != EFI_SUCCESS) {
+      if (ReadVirt64(gKernelCr3, Export, &gSystemProcess) != EFI_SUCCESS)
+      {
         RuntimeRecord(DBG_RT_KERNEL_SCAN, EFI_NOT_FOUND, Base, Export, 2);
         return EFI_NOT_FOUND;
       }
@@ -1078,7 +1282,8 @@ static EFI_STATUS TryKernelCr3(UINT64 Cr3, UINT64 Lstar) {
   return EFI_NOT_FOUND;
 }
 
-static EFI_STATUS InitKernel(VOID) {
+static EFI_STATUS InitKernel(VOID)
+{
   UINT64 Lstar;
   UINT64 Cr3;
   UINTN Cpu;
@@ -1086,7 +1291,8 @@ static EFI_STATUS InitKernel(VOID) {
 
   RuntimeRecord(DBG_RT_INIT_KERNEL, EFI_SUCCESS, gKernelBase, gSystemProcess,
                 gKernelCr3);
-  if (gKernelBase != 0 && gSystemProcess != 0) {
+  if (gKernelBase != 0 && gSystemProcess != 0)
+  {
     RuntimeRecord(DBG_RT_INIT_KERNEL, EFI_SUCCESS, gKernelBase,
                   gSystemProcess, 1);
     return EFI_SUCCESS;
@@ -1094,26 +1300,32 @@ static EFI_STATUS InitKernel(VOID) {
   Lstar = __readmsr(MSR_LSTAR);
   RuntimeRecord(DBG_RT_INIT_KERNEL, EFI_SUCCESS, Lstar, gSmst->NumberOfCpus,
                 2);
-  for (Cpu = 0; Cpu < gSmst->NumberOfCpus; Cpu++) {
+  for (Cpu = 0; Cpu < gSmst->NumberOfCpus; Cpu++)
+  {
     Cr3 = 0;
     Status = ReadSavedCr3(Cpu, &Cr3);
     RuntimeRecord(DBG_RT_SAVED_CR3, Status, Cpu, Cr3, 1);
-    if (Status == EFI_SUCCESS && Cr3 < 0x100000000ULL) {
+    if (Status == EFI_SUCCESS && Cr3 < 0x100000000ULL)
+    {
       Status = TryKernelCr3(Cr3, Lstar);
       RuntimeRecord(DBG_RT_TRY_CR3, Status, Cr3, Cpu, 1);
-      if (Status == EFI_SUCCESS) {
+      if (Status == EFI_SUCCESS)
+      {
         return EFI_SUCCESS;
       }
     }
   }
-  for (Cpu = 0; Cpu < gSmst->NumberOfCpus; Cpu++) {
+  for (Cpu = 0; Cpu < gSmst->NumberOfCpus; Cpu++)
+  {
     Cr3 = 0;
     Status = ReadSavedCr3(Cpu, &Cr3);
     RuntimeRecord(DBG_RT_SAVED_CR3, Status, Cpu, Cr3, 2);
-    if (Status == EFI_SUCCESS) {
+    if (Status == EFI_SUCCESS)
+    {
       Status = TryKernelCr3(Cr3, Lstar);
       RuntimeRecord(DBG_RT_TRY_CR3, Status, Cr3, Cpu, 2);
-      if (Status == EFI_SUCCESS) {
+      if (Status == EFI_SUCCESS)
+      {
         return EFI_SUCCESS;
       }
     }
@@ -1125,16 +1337,19 @@ static EFI_STATUS InitKernel(VOID) {
   return Status;
 }
 
-static EFI_STATUS ResolveProcessLayout(VOID) {
+static EFI_STATUS ResolveProcessLayout(VOID)
+{
   RuntimeRecord(DBG_RT_RESOLVE_LAYOUT, EFI_SUCCESS, gPidOffset, gLinksOffset,
                 gCr3Offset);
-  if (gPidOffset != 0 && gLinksOffset != 0 && gCr3Offset != 0) {
+  if (gPidOffset != 0 && gLinksOffset != 0 && gCr3Offset != 0)
+  {
     RuntimeRecord(DBG_RT_RESOLVE_LAYOUT, EFI_SUCCESS, gPidOffset,
                   gLinksOffset, 1);
     return EFI_SUCCESS;
   }
   if (InitKernel() != EFI_SUCCESS || ResolveListLayout() != EFI_SUCCESS ||
-      ResolveCr3Offset() != EFI_SUCCESS) {
+      ResolveCr3Offset() != EFI_SUCCESS)
+  {
     RuntimeRecord(DBG_RT_RESOLVE_LAYOUT, EFI_NOT_FOUND, gKernelBase,
                   gSystemProcess, gKernelCr3);
     return EFI_NOT_FOUND;
@@ -1145,17 +1360,20 @@ static EFI_STATUS ResolveProcessLayout(VOID) {
   return EFI_SUCCESS;
 }
 
-static EFI_STATUS GetProcessCr3(UINT64 Eprocess, UINT64 *Cr3) {
+static EFI_STATUS GetProcessCr3(UINT64 Eprocess, UINT64 *Cr3)
+{
   if (gCr3Offset == 0 ||
       ReadVirt64(gKernelCr3, Eprocess + gCr3Offset, Cr3) != EFI_SUCCESS ||
-      *Cr3 == 0) {
+      *Cr3 == 0)
+  {
     return EFI_NOT_FOUND;
   }
   *Cr3 &= PAGE_MASK;
   return *Cr3 != 0 ? EFI_SUCCESS : EFI_NOT_FOUND;
 }
 
-static EFI_STATUS FindPeb(UINT64 Eprocess, UINT64 Cr3, UINT64 *Peb) {
+static EFI_STATUS FindPeb(UINT64 Eprocess, UINT64 Cr3, UINT64 *Peb)
+{
   UINT32 Offset;
   UINT32 ListOffsets[] = {0x10, 0x20, 0x30};
   UINT32 Biases[] = {0x00, 0x10, 0x20};
@@ -1163,20 +1381,24 @@ static EFI_STATUS FindPeb(UINT64 Eprocess, UINT64 Cr3, UINT64 *Peb) {
 
   if (gPebOffset != 0 &&
       ReadVirt64(gKernelCr3, Eprocess + gPebOffset, Peb) == EFI_SUCCESS &&
-      IsUserPtr(*Peb)) {
+      IsUserPtr(*Peb))
+  {
     return EFI_SUCCESS;
   }
-  for (Offset = 0x100; Offset < 0x900; Offset += 8) {
+  for (Offset = 0x100; Offset < 0x900; Offset += 8)
+  {
     UINT64 Candidate;
     UINT64 Ldr;
     if (ReadVirt64(gKernelCr3, Eprocess + Offset, &Candidate) != EFI_SUCCESS ||
         !IsUserPtr(Candidate) ||
         ReadVirt64(Cr3, Candidate + 0x18, &Ldr) != EFI_SUCCESS ||
-        !IsUserPtr(Ldr)) {
+        !IsUserPtr(Ldr))
+    {
       continue;
     }
     for (Index = 0; Index < sizeof(ListOffsets) / sizeof(ListOffsets[0]);
-         Index++) {
+         Index++)
+    {
       UINT64 Head = Ldr + ListOffsets[Index];
       UINT64 Link;
       UINT64 Base;
@@ -1186,7 +1408,8 @@ static EFI_STATUS FindPeb(UINT64 Eprocess, UINT64 Cr3, UINT64 *Peb) {
           ReadVirt64(Cr3, Link + 0x30 - Biases[Index], &Base) ==
               EFI_SUCCESS &&
           IsUserPtr(Base) &&
-          ReadVirt16(Cr3, Base, &Mz) == EFI_SUCCESS && Mz == 0x5A4D) {
+          ReadVirt16(Cr3, Base, &Mz) == EFI_SUCCESS && Mz == 0x5A4D)
+      {
         gPebOffset = Offset;
         *Peb = Candidate;
         return EFI_SUCCESS;
@@ -1196,22 +1419,26 @@ static EFI_STATUS FindPeb(UINT64 Eprocess, UINT64 Cr3, UINT64 *Peb) {
   return EFI_NOT_FOUND;
 }
 
-static EFI_STATUS FindImageBase(UINT64 Eprocess, UINT64 Cr3, UINT64 *Base) {
+static EFI_STATUS FindImageBase(UINT64 Eprocess, UINT64 Cr3, UINT64 *Base)
+{
   UINT64 Peb;
   UINT64 Ldr;
   UINT32 ListOffsets[] = {0x10, 0x20, 0x30};
   UINT32 Biases[] = {0x00, 0x10, 0x20};
   UINTN Index;
   if (FindPeb(Eprocess, Cr3, &Peb) == EFI_SUCCESS &&
-      ReadVirt64(Cr3, Peb + 0x18, &Ldr) == EFI_SUCCESS && IsUserPtr(Ldr)) {
+      ReadVirt64(Cr3, Peb + 0x18, &Ldr) == EFI_SUCCESS && IsUserPtr(Ldr))
+  {
     for (Index = 0; Index < sizeof(ListOffsets) / sizeof(ListOffsets[0]);
-         Index++) {
+         Index++)
+    {
       UINT64 Head = Ldr + ListOffsets[Index];
       UINT64 Link;
       if (ReadVirt64(Cr3, Head, &Link) == EFI_SUCCESS && IsUserPtr(Link) &&
           Link != Head &&
           ReadVirt64(Cr3, Link + 0x30 - Biases[Index], Base) == EFI_SUCCESS &&
-          IsUserPtr(*Base)) {
+          IsUserPtr(*Base))
+      {
         return EFI_SUCCESS;
       }
     }
@@ -1220,21 +1447,24 @@ static EFI_STATUS FindImageBase(UINT64 Eprocess, UINT64 Cr3, UINT64 *Base) {
   return EFI_NOT_FOUND;
 }
 
-static EFI_STATUS FillProcessInfo(UINT64 Eprocess, PROCESS_INFO *Info) {
+static EFI_STATUS FillProcessInfo(UINT64 Eprocess, PROCESS_INFO *Info)
+{
   UINT64 Pid;
   UINT64 Cr3;
   ZeroMem(Info, sizeof(*Info));
   RuntimeRecord(DBG_RT_FILL_PROCESS, EFI_SUCCESS, Eprocess, gPidOffset,
                 gCr3Offset);
   if (ReadVirt64(gKernelCr3, Eprocess + gPidOffset, &Pid) != EFI_SUCCESS ||
-      GetProcessCr3(Eprocess, &Cr3) != EFI_SUCCESS) {
+      GetProcessCr3(Eprocess, &Cr3) != EFI_SUCCESS)
+  {
     RuntimeRecord(DBG_RT_FILL_PROCESS, EFI_NOT_FOUND, Eprocess, 0, 1);
     return EFI_NOT_FOUND;
   }
   Info->Pid = (UINT32)Pid;
   Info->Eprocess = Eprocess;
   Info->Cr3 = Cr3;
-  if (gNameOffset != 0) {
+  if (gNameOffset != 0)
+  {
     CopyVirtCr3(gKernelCr3, Eprocess + gNameOffset, Info->Name,
                 sizeof(Info->Name) - 1, 0);
     Info->Name[sizeof(Info->Name) - 1] = 0;
@@ -1250,24 +1480,29 @@ static EFI_STATUS FillProcessInfo(UINT64 Eprocess, PROCESS_INFO *Info) {
 static UINT32 gCachedPid = 0xFFFFFFFF;
 static UINT64 gCachedEprocess = 0;
 
-static EFI_STATUS FindProcessPid(UINT32 Pid, PROCESS_INFO *Info) {
+static EFI_STATUS FindProcessPid(UINT32 Pid, PROCESS_INFO *Info)
+{
   UINT64 Head;
   UINT64 Link;
   UINT32 Guard;
   UINT64 CurrentPid;
 
   RuntimeRecord(DBG_RT_FIND_PROCESS_PID, EFI_SUCCESS, Pid, 0, 0);
-  if (ResolveProcessLayout() != EFI_SUCCESS) {
+  if (ResolveProcessLayout() != EFI_SUCCESS)
+  {
     RuntimeRecord(DBG_RT_FIND_PROCESS_PID, EFI_NOT_FOUND, Pid, 0, 1);
     return EFI_NOT_FOUND;
   }
-  if (Pid == 4) {
+  if (Pid == 4)
+  {
     return FillProcessInfo(gSystemProcess, Info);
   }
-  
-  if (Pid == gCachedPid && gCachedEprocess != 0) {
+
+  if (Pid == gCachedPid && gCachedEprocess != 0)
+  {
     if (ReadVirt64(gKernelCr3, gCachedEprocess + gPidOffset, &CurrentPid) == EFI_SUCCESS &&
-        (UINT32)CurrentPid == Pid) {
+        (UINT32)CurrentPid == Pid)
+    {
       return FillProcessInfo(gCachedEprocess, Info);
     }
     gCachedPid = 0xFFFFFFFF;
@@ -1275,16 +1510,20 @@ static EFI_STATUS FindProcessPid(UINT32 Pid, PROCESS_INFO *Info) {
   }
 
   Head = gSystemProcess + gLinksOffset;
-  if (ReadVirt64(gKernelCr3, Head, &Link) != EFI_SUCCESS) {
+  if (ReadVirt64(gKernelCr3, Head, &Link) != EFI_SUCCESS)
+  {
     return EFI_NOT_FOUND;
   }
-  for (Guard = 0; Guard < 4096 && IsKernelPtr(Link) && Link != Head; Guard++) {
+  for (Guard = 0; Guard < 4096 && IsKernelPtr(Link) && Link != Head; Guard++)
+  {
     UINT64 Eprocess = Link - gLinksOffset;
     if (ReadVirt64(gKernelCr3, Eprocess + gPidOffset, &CurrentPid) !=
-        EFI_SUCCESS) {
+        EFI_SUCCESS)
+    {
       break;
     }
-    if ((UINT32)CurrentPid == Pid) {
+    if ((UINT32)CurrentPid == Pid)
+    {
       gCachedPid = Pid;
       gCachedEprocess = Eprocess;
       RuntimeRecord(DBG_RT_FIND_PROCESS_PID, EFI_SUCCESS, Pid, Eprocess,
@@ -1292,7 +1531,8 @@ static EFI_STATUS FindProcessPid(UINT32 Pid, PROCESS_INFO *Info) {
       return FillProcessInfo(Eprocess, Info);
     }
     if (ReadVirt64(gKernelCr3, Eprocess + gLinksOffset, &Link) !=
-        EFI_SUCCESS) {
+        EFI_SUCCESS)
+    {
       break;
     }
   }
@@ -1300,14 +1540,16 @@ static EFI_STATUS FindProcessPid(UINT32 Pid, PROCESS_INFO *Info) {
   return EFI_NOT_FOUND;
 }
 
-static EFI_STATUS FindProcessName(const char *Name, PROCESS_INFO *Info) {
+static EFI_STATUS FindProcessName(const char *Name, PROCESS_INFO *Info)
+{
   UINT64 Head;
   UINT64 Link;
   UINT32 Guard;
   char CurrentName[NAME_SIZE];
 
   RuntimeRecord(DBG_RT_FIND_PROCESS_NAME, EFI_SUCCESS, NameTag(Name), 0, 0);
-  if (ResolveProcessLayout() != EFI_SUCCESS || gNameOffset == 0) {
+  if (ResolveProcessLayout() != EFI_SUCCESS || gNameOffset == 0)
+  {
     RuntimeRecord(DBG_RT_FIND_PROCESS_NAME, EFI_NOT_FOUND, NameTag(Name),
                   gNameOffset, 1);
     return EFI_NOT_FOUND;
@@ -1315,27 +1557,32 @@ static EFI_STATUS FindProcessName(const char *Name, PROCESS_INFO *Info) {
   ZeroMem(CurrentName, sizeof(CurrentName));
   CopyVirtCr3(gKernelCr3, gSystemProcess + gNameOffset, CurrentName,
               sizeof(CurrentName) - 1, 0);
-  if (SameName(CurrentName, Name)) {
+  if (SameName(CurrentName, Name))
+  {
     RuntimeRecord(DBG_RT_FIND_PROCESS_NAME, EFI_SUCCESS, NameTag(Name),
                   gSystemProcess, 0);
     return FillProcessInfo(gSystemProcess, Info);
   }
   Head = gSystemProcess + gLinksOffset;
-  if (ReadVirt64(gKernelCr3, Head, &Link) != EFI_SUCCESS) {
+  if (ReadVirt64(gKernelCr3, Head, &Link) != EFI_SUCCESS)
+  {
     return EFI_NOT_FOUND;
   }
-  for (Guard = 0; Guard < 4096 && IsKernelPtr(Link) && Link != Head; Guard++) {
+  for (Guard = 0; Guard < 4096 && IsKernelPtr(Link) && Link != Head; Guard++)
+  {
     UINT64 Eprocess = Link - gLinksOffset;
     ZeroMem(CurrentName, sizeof(CurrentName));
     CopyVirtCr3(gKernelCr3, Eprocess + gNameOffset, CurrentName,
                 sizeof(CurrentName) - 1, 0);
-    if (SameName(CurrentName, Name)) {
+    if (SameName(CurrentName, Name))
+    {
       RuntimeRecord(DBG_RT_FIND_PROCESS_NAME, EFI_SUCCESS, NameTag(Name),
                     Eprocess, Guard);
       return FillProcessInfo(Eprocess, Info);
     }
     if (ReadVirt64(gKernelCr3, Eprocess + gLinksOffset, &Link) !=
-        EFI_SUCCESS) {
+        EFI_SUCCESS)
+    {
       break;
     }
   }
@@ -1345,7 +1592,8 @@ static EFI_STATUS FindProcessName(const char *Name, PROCESS_INFO *Info) {
 }
 
 static EFI_STATUS FindUserModule(UINT32 Pid, const char *Name,
-                                 MODULE_INFO *Module) {
+                                 MODULE_INFO *Module)
+{
   PROCESS_INFO Process;
   UINT64 Peb;
   UINT64 Ldr;
@@ -1357,24 +1605,29 @@ static EFI_STATUS FindUserModule(UINT32 Pid, const char *Name,
   if (FindProcessPid(Pid, &Process) != EFI_SUCCESS ||
       FindPeb(Process.Eprocess, Process.Cr3, &Peb) != EFI_SUCCESS ||
       ReadVirt64(Process.Cr3, Peb + 0x18, &Ldr) != EFI_SUCCESS ||
-      !IsUserPtr(Ldr)) {
+      !IsUserPtr(Ldr))
+  {
     return EFI_NOT_FOUND;
   }
   for (Index = 0; Index < sizeof(ListOffsets) / sizeof(ListOffsets[0]);
-       Index++) {
+       Index++)
+  {
     UINT64 Head = Ldr + ListOffsets[Index];
     UINT64 Link;
-    if (ReadVirt64(Process.Cr3, Head, &Link) != EFI_SUCCESS) {
+    if (ReadVirt64(Process.Cr3, Head, &Link) != EFI_SUCCESS)
+    {
       continue;
     }
-    for (Guard = 0; Guard < 1024 && IsUserPtr(Link) && Link != Head; Guard++) {
+    for (Guard = 0; Guard < 1024 && IsUserPtr(Link) && Link != Head; Guard++)
+    {
       char ModuleName[NAME_SIZE];
       UINT64 Base;
       UINT32 Size;
       ZeroMem(ModuleName, sizeof(ModuleName));
       if (ReadLdrEntry(Process.Cr3, Link, Biases[Index], ModuleName,
                        sizeof(ModuleName), &Base, &Size) == EFI_SUCCESS &&
-          (Name[0] == 0 || SameName(ModuleName, Name))) {
+          (Name[0] == 0 || SameName(ModuleName, Name)))
+      {
         ZeroMem(Module, sizeof(*Module));
         Module->Pid = Pid;
         Module->Base = Base;
@@ -1383,7 +1636,8 @@ static EFI_STATUS FindUserModule(UINT32 Pid, const char *Name,
         WriteText(Module->Name, sizeof(Module->Name), ModuleName);
         return EFI_SUCCESS;
       }
-      if (ReadVirt64(Process.Cr3, Link, &Link) != EFI_SUCCESS) {
+      if (ReadVirt64(Process.Cr3, Link, &Link) != EFI_SUCCESS)
+      {
         break;
       }
     }
@@ -1391,19 +1645,23 @@ static EFI_STATUS FindUserModule(UINT32 Pid, const char *Name,
   return EFI_NOT_FOUND;
 }
 
-static EFI_STATUS FindKernelModule(const char *Name, MODULE_INFO *Module) {
+static EFI_STATUS FindKernelModule(const char *Name, MODULE_INFO *Module)
+{
   UINT64 Head;
   UINT64 Link;
   UINT32 Guard;
 
-  if (InitKernel() != EFI_SUCCESS || gPsLoadedModuleList == 0) {
+  if (InitKernel() != EFI_SUCCESS || gPsLoadedModuleList == 0)
+  {
     return EFI_NOT_FOUND;
   }
   Head = gPsLoadedModuleList;
-  if (ReadVirt64(gKernelCr3, Head, &Link) != EFI_SUCCESS) {
+  if (ReadVirt64(gKernelCr3, Head, &Link) != EFI_SUCCESS)
+  {
     return EFI_NOT_FOUND;
   }
-  for (Guard = 0; Guard < 1024 && IsKernelPtr(Link) && Link != Head; Guard++) {
+  for (Guard = 0; Guard < 1024 && IsKernelPtr(Link) && Link != Head; Guard++)
+  {
     char ModuleName[NAME_SIZE];
     UINT64 Base;
     UINT32 Size;
@@ -1411,7 +1669,8 @@ static EFI_STATUS FindKernelModule(const char *Name, MODULE_INFO *Module) {
         ReadVirt32(gKernelCr3, Link + 0x40, &Size) == EFI_SUCCESS &&
         ReadUnicodeName(gKernelCr3, Link + 0x58, ModuleName,
                         sizeof(ModuleName)) == EFI_SUCCESS &&
-        (Name[0] == 0 || SameName(ModuleName, Name))) {
+        (Name[0] == 0 || SameName(ModuleName, Name)))
+    {
       ZeroMem(Module, sizeof(*Module));
       Module->Pid = 4;
       Module->Base = Base;
@@ -1420,7 +1679,8 @@ static EFI_STATUS FindKernelModule(const char *Name, MODULE_INFO *Module) {
       WriteText(Module->Name, sizeof(Module->Name), ModuleName);
       return EFI_SUCCESS;
     }
-    if (ReadVirt64(gKernelCr3, Link, &Link) != EFI_SUCCESS) {
+    if (ReadVirt64(gKernelCr3, Link, &Link) != EFI_SUCCESS)
+    {
       break;
     }
   }
@@ -1428,35 +1688,40 @@ static EFI_STATUS FindKernelModule(const char *Name, MODULE_INFO *Module) {
 }
 
 static VOID Reply(RESPONSE *Response, REQUEST *Request, EFI_STATUS Status,
-                  UINT64 Result, const VOID *Data, UINT32 DataSize) {
+                  UINT64 Result, const VOID *Data, UINT32 DataSize)
+{
   ZeroMem(Response, sizeof(*Response));
   Response->Magic = RESP_MAGIC;
   Response->Status = (UINT32)Status;
   Response->Command = Request->Command;
   Response->Sequence = Request->Sequence;
   Response->Result = Result;
-  if (DataSize > RESPONSE_DATA_SIZE) {
+  if (DataSize > RESPONSE_DATA_SIZE)
+  {
     DataSize = RESPONSE_DATA_SIZE;
   }
   Response->DataSize = DataSize;
-  if (Data != 0 && DataSize != 0) {
+  if (Data != 0 && DataSize != 0)
+  {
     CopyMemLocal(Response->Data, Data, DataSize);
   }
 }
 
-static EFI_STATUS HandleRequest(REQUEST *Request, RESPONSE *Response) {
+static EFI_STATUS HandleRequest(REQUEST *Request, RESPONSE *Response)
+{
   PROCESS_INFO Process;
   MODULE_INFO Module;
   EFI_STATUS Status;
   UINT32 Size;
   UINT64 Pa = 0;
   UINT64 Address = 0;
-  UINT8 Scratch[RESPONSE_DATA_SIZE];
+  static UINT8 Scratch[RESPONSE_DATA_SIZE];
 
   ZeroMem(&Process, sizeof(Process));
   ZeroMem(&Module, sizeof(Module));
   ZeroMem(Scratch, sizeof(Scratch));
-  if (Request->Magic != REQ_MAGIC) {
+  if (Request->Magic != REQ_MAGIC)
+  {
     return EFI_NOT_FOUND;
   }
   gRuntimeTraceInit = 0;
@@ -1469,7 +1734,8 @@ static EFI_STATUS HandleRequest(REQUEST *Request, RESPONSE *Response) {
                 Request->Sequence, Request->DataSize);
   RuntimeFlush();
   Size = (UINT32)Request->Arg3;
-  if (Request->Command == CMD_PING) {
+  if (Request->Command == CMD_PING)
+  {
     Reply(Response, Request, EFI_SUCCESS, 0x504F4E47ULL, 0, 0);
     RuntimeRecord(DBG_RT_REQUEST_DONE, EFI_SUCCESS, Request->Command,
                   Response->Magic, Response->Status);
@@ -1477,9 +1743,11 @@ static EFI_STATUS HandleRequest(REQUEST *Request, RESPONSE *Response) {
     gRuntimeTraceActive = 0;
     return EFI_SUCCESS;
   }
-  if (Request->Command == CMD_READ_PHYS) {
+  if (Request->Command == CMD_READ_PHYS)
+  {
     Size = (UINT32)Request->Arg2;
-    if (Size > RESPONSE_DATA_SIZE) {
+    if (Size > RESPONSE_DATA_SIZE)
+    {
       Reply(Response, Request, EFI_INVALID_PARAMETER, 0, 0, 0);
       RuntimeRecord(DBG_RT_REQUEST_DONE, EFI_INVALID_PARAMETER,
                     Request->Command, Size, RESPONSE_DATA_SIZE);
@@ -1496,7 +1764,8 @@ static EFI_STATUS HandleRequest(REQUEST *Request, RESPONSE *Response) {
     gRuntimeTraceActive = 0;
     return Status;
   }
-  if (Request->Command == CMD_WRITE_PHYS) {
+  if (Request->Command == CMD_WRITE_PHYS)
+  {
     Status = Request->DataSize <= RESPONSE_DATA_SIZE
                  ? CopyPhys(Request->Arg1, Request->Data, Request->DataSize, 1)
                  : EFI_INVALID_PARAMETER;
@@ -1507,7 +1776,8 @@ static EFI_STATUS HandleRequest(REQUEST *Request, RESPONSE *Response) {
     gRuntimeTraceActive = 0;
     return Status;
   }
-  if (Request->Command == CMD_FIND_PROCESS_PID) {
+  if (Request->Command == CMD_FIND_PROCESS_PID)
+  {
     Status = FindProcessPid((UINT32)Request->Arg1, &Process);
     Reply(Response, Request, Status, Process.Eprocess, &Process,
           EFI_ERROR(Status) ? 0 : sizeof(Process));
@@ -1517,7 +1787,8 @@ static EFI_STATUS HandleRequest(REQUEST *Request, RESPONSE *Response) {
     gRuntimeTraceActive = 0;
     return Status;
   }
-  if (Request->Command == CMD_FIND_PROCESS_NAME) {
+  if (Request->Command == CMD_FIND_PROCESS_NAME)
+  {
     Status = FindProcessName((char *)Request->Data, &Process);
     Reply(Response, Request, Status, Process.Eprocess, &Process,
           EFI_ERROR(Status) ? 0 : sizeof(Process));
@@ -1527,9 +1798,11 @@ static EFI_STATUS HandleRequest(REQUEST *Request, RESPONSE *Response) {
     gRuntimeTraceActive = 0;
     return Status;
   }
-  if (Request->Command == CMD_TRANSLATE_VIRT) {
+  if (Request->Command == CMD_TRANSLATE_VIRT)
+  {
     Status = FindProcessPid((UINT32)Request->Arg1, &Process);
-    if (!EFI_ERROR(Status)) {
+    if (!EFI_ERROR(Status))
+    {
       Status = TranslateCr3(Process.Cr3, Request->Arg2, &Pa);
     }
     Reply(Response, Request, Status, EFI_ERROR(Status) ? 0 : Pa, 0, 0);
@@ -1539,8 +1812,10 @@ static EFI_STATUS HandleRequest(REQUEST *Request, RESPONSE *Response) {
     gRuntimeTraceActive = 0;
     return Status;
   }
-  if (Request->Command == CMD_READ_VIRT) {
-    if (Size > RESPONSE_DATA_SIZE) {
+  if (Request->Command == CMD_READ_VIRT)
+  {
+    if (Size > RESPONSE_DATA_SIZE)
+    {
       Reply(Response, Request, EFI_INVALID_PARAMETER, 0, 0, 0);
       RuntimeRecord(DBG_RT_REQUEST_DONE, EFI_INVALID_PARAMETER,
                     Request->Command, Size, RESPONSE_DATA_SIZE);
@@ -1549,7 +1824,8 @@ static EFI_STATUS HandleRequest(REQUEST *Request, RESPONSE *Response) {
       return EFI_INVALID_PARAMETER;
     }
     Status = FindProcessPid((UINT32)Request->Arg1, &Process);
-    if (!EFI_ERROR(Status)) {
+    if (!EFI_ERROR(Status))
+    {
       Status = CopyVirtCr3(Process.Cr3, Request->Arg2, Scratch, Size, 0);
     }
     Reply(Response, Request, Status, Request->Arg2, Scratch,
@@ -1560,8 +1836,10 @@ static EFI_STATUS HandleRequest(REQUEST *Request, RESPONSE *Response) {
     gRuntimeTraceActive = 0;
     return Status;
   }
-  if (Request->Command == CMD_WRITE_VIRT) {
-    if (Request->DataSize > RESPONSE_DATA_SIZE) {
+  if (Request->Command == CMD_WRITE_VIRT)
+  {
+    if (Request->DataSize > RESPONSE_DATA_SIZE)
+    {
       Reply(Response, Request, EFI_INVALID_PARAMETER, 0, 0, 0);
       RuntimeRecord(DBG_RT_REQUEST_DONE, EFI_INVALID_PARAMETER,
                     Request->Command, Request->DataSize, RESPONSE_DATA_SIZE);
@@ -1570,7 +1848,8 @@ static EFI_STATUS HandleRequest(REQUEST *Request, RESPONSE *Response) {
       return EFI_INVALID_PARAMETER;
     }
     Status = FindProcessPid((UINT32)Request->Arg1, &Process);
-    if (!EFI_ERROR(Status)) {
+    if (!EFI_ERROR(Status))
+    {
       Status = CopyVirtCr3(Process.Cr3, Request->Arg2, Request->Data,
                            Request->DataSize, 1);
     }
@@ -1581,7 +1860,8 @@ static EFI_STATUS HandleRequest(REQUEST *Request, RESPONSE *Response) {
     gRuntimeTraceActive = 0;
     return Status;
   }
-  if (Request->Command == CMD_FIND_MODULE) {
+  if (Request->Command == CMD_FIND_MODULE)
+  {
     Status = FindUserModule((UINT32)Request->Arg1, (char *)Request->Data,
                             &Module);
     Reply(Response, Request, Status, Module.Base, &Module,
@@ -1592,7 +1872,8 @@ static EFI_STATUS HandleRequest(REQUEST *Request, RESPONSE *Response) {
     gRuntimeTraceActive = 0;
     return Status;
   }
-  if (Request->Command == CMD_FIND_KERNEL_MODULE) {
+  if (Request->Command == CMD_FIND_KERNEL_MODULE)
+  {
     Status = FindKernelModule((char *)Request->Data, &Module);
     Reply(Response, Request, Status, Module.Base, &Module,
           EFI_ERROR(Status) ? 0 : sizeof(Module));
@@ -1602,8 +1883,10 @@ static EFI_STATUS HandleRequest(REQUEST *Request, RESPONSE *Response) {
     gRuntimeTraceActive = 0;
     return Status;
   }
-  if (Request->Command == CMD_FIND_EXPORT) {
-    if (Request->DataSize <= sizeof(MODULE_INFO)) {
+  if (Request->Command == CMD_FIND_EXPORT)
+  {
+    if (Request->DataSize <= sizeof(MODULE_INFO))
+    {
       Reply(Response, Request, EFI_INVALID_PARAMETER, 0, 0, 0);
       RuntimeRecord(DBG_RT_REQUEST_DONE, EFI_INVALID_PARAMETER,
                     Request->Command, Request->DataSize, sizeof(MODULE_INFO));
@@ -1630,11 +1913,13 @@ static EFI_STATUS HandleRequest(REQUEST *Request, RESPONSE *Response) {
   return EFI_UNSUPPORTED;
 }
 
-static EFI_STATUS ProcessRequest(VOID) {
+static EFI_STATUS ProcessRequest(VOID)
+{
   REQUEST *Request;
   RESPONSE *Response;
 
-  if (gMailboxPhysical == 0 || gMailboxSize < MAILBOX_SIZE) {
+  if (gMailboxPhysical == 0 || gMailboxSize < MAILBOX_SIZE)
+  {
     return EFI_NOT_FOUND;
   }
   Request = (REQUEST *)(UINTN)gMailboxPhysical;
@@ -1644,7 +1929,8 @@ static EFI_STATUS ProcessRequest(VOID) {
 
 static EFI_STATUS EFIAPI SwSmiHandler(EFI_HANDLE DispatchHandle,
                                       const VOID *Context, VOID *CommBuffer,
-                                      UINTN *CommBufferSize) {
+                                      UINTN *CommBufferSize)
+{
   (void)DispatchHandle;
   (void)Context;
   (void)CommBuffer;
@@ -1652,13 +1938,15 @@ static EFI_STATUS EFIAPI SwSmiHandler(EFI_HANDLE DispatchHandle,
   return ProcessRequest();
 }
 
-static EFI_STATUS RegisterSwSmi(VOID) {
+static EFI_STATUS RegisterSwSmi(VOID)
+{
   EFI_SMM_SW_DISPATCH2_PROTOCOL *SwDispatch = 0;
   EFI_SMM_SW_REGISTER_CONTEXT SwContext;
   EFI_LOCATE_PROTOCOL Locate;
   EFI_STATUS Status;
 
-  if (gSwHandle != 0) {
+  if (gSwHandle != 0)
+  {
     Log("smm sw smi already registered\n");
     DebugSmm(DBG_SMM_SW_REGISTERED, EFI_SUCCESS);
     return EFI_SUCCESS;
@@ -1666,14 +1954,16 @@ static EFI_STATUS RegisterSwSmi(VOID) {
   Locate = (EFI_LOCATE_PROTOCOL)gSmst->SmmLocateProtocol;
   Status = Locate(&gEfiSmmSwDispatch2ProtocolGuid, 0,
                   (VOID **)&SwDispatch);
-  if (EFI_ERROR(Status) || SwDispatch == 0 || SwDispatch->Register == 0) {
+  if (EFI_ERROR(Status) || SwDispatch == 0 || SwDispatch->Register == 0)
+  {
     DebugSmm(DBG_SMM_SW_REGISTERED,
              EFI_ERROR(Status) ? Status : EFI_NOT_FOUND);
     LogStatus("smm sw dispatch unavailable ",
               EFI_ERROR(Status) ? Status : EFI_NOT_FOUND);
     return EFI_ERROR(Status) ? Status : EFI_NOT_FOUND;
   }
-  if ((UINTN)gSwSmiValue > SwDispatch->MaximumSwiValue) {
+  if ((UINTN)gSwSmiValue > SwDispatch->MaximumSwiValue)
+  {
     DebugSmm(DBG_SMM_SW_REGISTERED, EFI_INVALID_PARAMETER);
     Log("smm sw value out of range max=0x");
     LogHex(SwDispatch->MaximumSwiValue);
@@ -1686,9 +1976,12 @@ static EFI_STATUS RegisterSwSmi(VOID) {
   Status = SwDispatch->Register(SwDispatch, SwSmiHandler, &SwContext,
                                 &gSwHandle);
   DebugSmm(DBG_SMM_SW_REGISTERED, Status);
-  if (EFI_ERROR(Status)) {
+  if (EFI_ERROR(Status))
+  {
     LogStatus("smm sw smi register failed ", Status);
-  } else {
+  }
+  else
+  {
     Log("smm sw smi registered value=0x");
     LogHex(gSwSmiValue);
     Log("\n");
@@ -1696,31 +1989,38 @@ static EFI_STATUS RegisterSwSmi(VOID) {
   return Status;
 }
 
-static EFI_STATUS ValidateSmst(VOID) {
-  if (gSmst == 0) {
+static EFI_STATUS ValidateSmst(VOID)
+{
+  if (gSmst == 0)
+  {
     Log("smm smst missing\n");
     return EFI_NOT_FOUND;
   }
-  if (gSmst->SmmLocateProtocol == 0) {
+  if (gSmst->SmmLocateProtocol == 0)
+  {
     Log("smm locate protocol missing\n");
     return EFI_NOT_FOUND;
   }
-  if (gSmst->SmmIo.Mem.Read == 0) {
+  if (gSmst->SmmIo.Mem.Read == 0)
+  {
     Log("smm mem read missing\n");
     return EFI_NOT_FOUND;
   }
-  if (gSmst->SmmIo.Mem.Write == 0) {
+  if (gSmst->SmmIo.Mem.Write == 0)
+  {
     Log("smm mem write missing\n");
     return EFI_NOT_FOUND;
   }
   return EFI_SUCCESS;
 }
 
-static EFI_STATUS InitSmm(VOID) {
+static EFI_STATUS InitSmm(VOID)
+{
   EFI_SMM_BASE2_PROTOCOL *SmmBase = 0;
   EFI_STATUS Status;
 
-  if (gSystemTable == 0 || gSystemTable->BootServices == 0) {
+  if (gSystemTable == 0 || gSystemTable->BootServices == 0)
+  {
     InitRecord(DBG_SMM_SYSTEM_TABLE, EFI_INVALID_PARAMETER,
                (UINT64)(UINTN)gSystemTable, 0, 0);
     Log("smm system table invalid\n");
@@ -1732,15 +2032,16 @@ static EFI_STATUS InitSmm(VOID) {
   Status = gSystemTable->BootServices->LocateProtocol(
       &gEfiSmmBase2ProtocolGuid, 0, (VOID **)&SmmBase);
   InitRecord(DBG_SMM_BASE2_LOCATE,
-             EFI_ERROR(Status) ? Status :
-                 (SmmBase == 0 ? EFI_NOT_FOUND : EFI_SUCCESS),
+             EFI_ERROR(Status) ? Status : (SmmBase == 0 ? EFI_NOT_FOUND : EFI_SUCCESS),
              (UINT64)(UINTN)SmmBase, Status, 0);
-  if (EFI_ERROR(Status) || SmmBase == 0) {
+  if (EFI_ERROR(Status) || SmmBase == 0)
+  {
     LogStatus("smm base2 unavailable ",
               EFI_ERROR(Status) ? Status : EFI_NOT_FOUND);
     return EFI_ERROR(Status) ? Status : EFI_NOT_FOUND;
   }
-  if (SmmBase->GetSmstLocation == 0) {
+  if (SmmBase->GetSmstLocation == 0)
+  {
     InitRecord(DBG_SMM_SMST_DISCOVERY, EFI_NOT_FOUND,
                (UINT64)(UINTN)SmmBase, 0, 0);
     return EFI_NOT_FOUND;
@@ -1748,12 +2049,14 @@ static EFI_STATUS InitSmm(VOID) {
   Status = SmmBase->GetSmstLocation(SmmBase, &gSmst);
   InitRecord(DBG_SMM_SMST_DISCOVERY, Status,
              (UINT64)(UINTN)gSmst, 0, 0);
-  if (EFI_ERROR(Status)) {
+  if (EFI_ERROR(Status))
+  {
     LogStatus("smm get smst failed ", Status);
     return Status;
   }
   Status = ValidateSmst();
-  if (EFI_ERROR(Status)) {
+  if (EFI_ERROR(Status))
+  {
     DebugSmm(DBG_SMM_SMST_OK, Status);
     return Status;
   }
@@ -1765,7 +2068,8 @@ static EFI_STATUS InitSmm(VOID) {
   return EFI_SUCCESS;
 }
 
-static EFI_STATUS ApplyConfig(CONFIG *Config, const char *Source) {
+static EFI_STATUS ApplyConfig(CONFIG *Config, const char *Source)
+{
   EFI_STATUS Status;
 
   if (Config == 0 ||
@@ -1774,10 +2078,12 @@ static EFI_STATUS ApplyConfig(CONFIG *Config, const char *Source) {
       (Config->MailboxPhysical & (PAGE_SIZE - 1ULL)) != 0 ||
       Config->MailboxPhysical > 0xFFFFFFFFULL - (MAILBOX_SIZE - 1ULL) ||
       Config->MailboxSize != MAILBOX_SIZE ||
-      Config->SwSmiValue != SW_SMI_VALUE) {
+      Config->SwSmiValue != SW_SMI_VALUE)
+  {
     Log("smm config rejected from ");
     Log(Source);
-    if (Config != 0) {
+    if (Config != 0)
+    {
       Log(" magic=0x");
       LogHex(Config->Magic);
       Log(" mailbox=0x");
@@ -1790,15 +2096,18 @@ static EFI_STATUS ApplyConfig(CONFIG *Config, const char *Source) {
     return EFI_INVALID_PARAMETER;
   }
   /* Repeated delivery is allowed only when configuration is identical. */
-  if (gSwHandle != 0) {
+  if (gSwHandle != 0)
+  {
     return Config->MailboxPhysical == gMailboxPhysical &&
                    Config->MailboxSize == gMailboxSize &&
                    Config->SwSmiValue == gSwSmiValue
-               ? EFI_SUCCESS : EFI_UNSUPPORTED;
+               ? EFI_SUCCESS
+               : EFI_UNSUPPORTED;
   }
   gMailboxPhysical = Config->MailboxPhysical;
   gMailboxSize = Config->MailboxSize;
-  if (Config->SwSmiValue != 0) {
+  if (Config->SwSmiValue != 0)
+  {
     gSwSmiValue = Config->SwSmiValue;
   }
   Log("smm config from ");
@@ -1818,12 +2127,14 @@ static EFI_STATUS ApplyConfig(CONFIG *Config, const char *Source) {
 static EFI_STATUS EFIAPI ConfigCommHandler(EFI_HANDLE DispatchHandle,
                                            const VOID *Context,
                                            VOID *CommBuffer,
-                                           UINTN *CommBufferSize) {
+                                           UINTN *CommBufferSize)
+{
   CONFIG LocalConfig;
   (void)DispatchHandle;
   (void)Context;
   if (CommBuffer == 0 || CommBufferSize == 0 ||
-      *CommBufferSize != sizeof(LocalConfig)) {
+      *CommBufferSize != sizeof(LocalConfig))
+  {
     InitRecord(DBG_SMM_COMM_RECEIVED, EFI_INVALID_PARAMETER,
                CommBufferSize == 0 ? 0 : *CommBufferSize,
                sizeof(LocalConfig), (UINT64)(UINTN)CommBuffer);
@@ -1837,47 +2148,58 @@ static EFI_STATUS EFIAPI ConfigCommHandler(EFI_HANDLE DispatchHandle,
   return ApplyConfig(&LocalConfig, "comm");
 }
 
-static EFI_STATUS RegisterConfigComm(VOID) {
+static EFI_STATUS RegisterConfigComm(VOID)
+{
   EFI_STATUS Status;
 
-  if (gCommHandle != 0) {
+  if (gCommHandle != 0)
+  {
     Log("smm config comm already registered\n");
     DebugSmm(DBG_SMM_COMM_REGISTERED, EFI_SUCCESS);
     return EFI_SUCCESS;
   }
-  if (gSmst->SmiHandlerRegister == 0) {
+  if (gSmst->SmiHandlerRegister == 0)
+  {
     Log("smm config comm register unavailable\n");
     DebugSmm(DBG_SMM_COMM_REGISTERED, EFI_NOT_FOUND);
     return EFI_NOT_FOUND;
   }
   Status = gSmst->SmiHandlerRegister(ConfigCommHandler, &gConfigCommGuid,
-                                      &gCommHandle);
+                                     &gCommHandle);
   DebugSmm(DBG_SMM_COMM_REGISTERED, Status);
-  if (EFI_ERROR(Status)) {
+  if (EFI_ERROR(Status))
+  {
     LogStatus("smm config comm register failed ", Status);
-  } else {
+  }
+  else
+  {
     Log("smm config comm registered\n");
   }
   return Status;
 }
 
-static EFI_STATUS ConfigureFromPublishedTable(VOID) {
+static EFI_STATUS ConfigureFromPublishedTable(VOID)
+{
   CONFIG *Config = 0;
   UINTN Index;
 
-  if (gSystemTable == 0 || gSystemTable->ConfigurationTable == 0) {
+  if (gSystemTable == 0 || gSystemTable->ConfigurationTable == 0)
+  {
     InitRecord(DBG_SMM_PUBLISHED_CONFIG, EFI_NOT_FOUND, 0, 0, 0);
     Log("smm published config table unavailable\n");
     return EFI_NOT_FOUND;
   }
-  for (Index = 0; Index < gSystemTable->NumberOfTableEntries; Index++) {
+  for (Index = 0; Index < gSystemTable->NumberOfTableEntries; Index++)
+  {
     EFI_CONFIGURATION_TABLE *Table = &gSystemTable->ConfigurationTable[Index];
-    if (CompareGuid(&Table->VendorGuid, &gConfigGuid)) {
+    if (CompareGuid(&Table->VendorGuid, &gConfigGuid))
+    {
       Config = (CONFIG *)Table->VendorTable;
       break;
     }
   }
-  if (Config == 0) {
+  if (Config == 0)
+  {
     InitRecord(DBG_SMM_PUBLISHED_CONFIG, EFI_NOT_FOUND, 0,
                gSystemTable->NumberOfTableEntries, 0);
     Log("smm published config missing\n");
@@ -1889,7 +2211,8 @@ static EFI_STATUS ConfigureFromPublishedTable(VOID) {
 }
 
 EFI_STATUS EFIAPI SmmEntry(EFI_HANDLE ImageHandle,
-                           EFI_SYSTEM_TABLE *SystemTable) {
+                           EFI_SYSTEM_TABLE *SystemTable)
+{
   EFI_STATUS Status;
   EFI_STATUS CommStatus;
   static const char Build[] = __DATE__ " " __TIME__;
@@ -1905,17 +2228,22 @@ EFI_STATUS EFIAPI SmmEntry(EFI_HANDLE ImageHandle,
   SerialInit();
   Log("mem smm init\n");
   Status = InitSmm();
-  if (!EFI_ERROR(Status)) {
+  if (!EFI_ERROR(Status))
+  {
     CommStatus = RegisterConfigComm();
     Status = ConfigureFromPublishedTable();
-    if (EFI_ERROR(Status)) {
+    if (EFI_ERROR(Status))
+    {
       LogStatus("smm published config failed ", Status);
     }
     /* The fallback result must not hide a failed handler registration. */
-    if (EFI_ERROR(CommStatus)) {
+    if (EFI_ERROR(CommStatus))
+    {
       Status = CommStatus;
     }
-  } else {
+  }
+  else
+  {
     LogStatus("smm init failed ", Status);
   }
   DebugSmm(DBG_SMM_DONE, Status);

@@ -1,1 +1,4 @@
 src/Work/
+src/SmiLatencyBench.exe
+src/SmiLatencyBench.obj
+src/client.obj
