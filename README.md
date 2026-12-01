@@ -2,6 +2,9 @@
 
 ## Changes in Xuma:
 
+### Improvements:
+1. Increase request buffer size to 4096, reducing SMI latency
+
 ### Security & Correctness
 
 1. ApplyConfig validation hardened via four new checks:
