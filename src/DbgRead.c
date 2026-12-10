@@ -199,6 +199,8 @@ static int EnableFirmwareVariablePrivilege(void) {
   HANDLE Token;
   TOKEN_PRIVILEGES Tp;
   LUID Luid;
+  BOOL Adjusted;
+  DWORD Error;
 
   if (!OpenProcessToken(GetCurrentProcess(),
                         TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &Token)) {
@@ -215,9 +217,11 @@ static int EnableFirmwareVariablePrivilege(void) {
   Tp.Privileges[0].Luid = Luid;
   Tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
 
-  AdjustTokenPrivileges(Token, FALSE, &Tp, sizeof(Tp), NULL, NULL);
+  Adjusted = AdjustTokenPrivileges(Token, FALSE, &Tp, sizeof(Tp), NULL, NULL);
+  Error = GetLastError();
   CloseHandle(Token);
-  return GetLastError() == ERROR_SUCCESS;
+  SetLastError(Error);
+  return Adjusted && Error == ERROR_SUCCESS;
 }
 
 static DWORD ReadVariable(const wchar_t *Name, void *Buffer, DWORD Size,
@@ -238,6 +242,10 @@ static DWORD ReadVariable(const wchar_t *Name, void *Buffer, DWORD Size,
 static void PrintState(const char *Name, const DEBUG_STATE *State,
                        DWORD Size, DWORD Attributes) {
   printf("\n%s size=%lu attrs=0x%08lX\n", Name, Size, Attributes);
+  if (Size < sizeof(*State) || State->Magic != 0x4742444D454D4D53ULL) {
+    printf("  invalid or truncated state\n");
+    return;
+  }
   printf("  magic=0x%llX\n", State->Magic);
   printf("  dxe=0x%X %-28s status=0x%X\n",
          State->DxeStage, StageName(State->DxeStage), State->DxeStatus);
@@ -271,6 +279,7 @@ static void PrintTrace(const char *Name, const DEBUG_TRACE *Trace, DWORD Size,
 
   Count = Trace->RecordCount;
   if (Count > DEBUG_RECORD_COUNT) {
+    printf("  record count exceeds capacity\n");
     Count = DEBUG_RECORD_COUNT;
   }
   AvailableRecords = (Size - HeaderSize) / (DWORD)sizeof(DEBUG_RECORD);
