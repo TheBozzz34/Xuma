@@ -377,15 +377,26 @@ static void WmiPing(void) {
            Status, OutSize);
 
     if (Status == ERROR_SUCCESS) {
-      printf(" magic=0x%llX status=0x%X", Response->Magic,
-             Response->Status);
+      if (OutSize < (ULONG)FIELD_OFFSET(RESPONSE, Data) ||
+          OutSize > sizeof(Out)) {
+        printf(" invalid response length\n");
+        continue;
+      }
+      printf(" magic=0x%llX status=0x%X command=%u sequence=%llu data=%u",
+             Response->Magic, Response->Status, Response->Command,
+             Response->Sequence, Response->DataSize);
+      if (Response->Magic != RESP_MAGIC || Response->Command != CMD_PING ||
+          Response->Sequence != Request->Sequence ||
+          Response->DataSize > RESPONSE_DATA_SIZE ||
+          Response->DataSize > OutSize - (ULONG)FIELD_OFFSET(RESPONSE, Data)) {
+        printf(" invalid or stale response\n");
+        continue;
+      }
+      printf(Response->Status == 0 ? " ping OK\n" : " ping failed\n");
+      break;
     }
 
     printf("\n");
-
-    if (Status == ERROR_SUCCESS && Response->Magic == RESP_MAGIC) {
-      break;
-    }
   }
 
   CloseBlock(Block);

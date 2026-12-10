@@ -31,8 +31,8 @@
 #define WMIGUID_EXECUTE 0x0010
 #define WMI_METHOD_ID 1U
 #define REQUEST_SIZE 4096U
-#define RESPONSE_SIZE 512U
-#define RESPONSE_DATA_SIZE 352U
+#define RESPONSE_SIZE 4096U
+#define RESPONSE_DATA_SIZE 4040U
 #define REQ_MAGIC 0x5145524D4D5355ULL
 #define RESP_MAGIC 0x5345524D4D5355ULL
 #define CMD_PING 1U
@@ -412,15 +412,26 @@ static void WmiPing(void) {
            Status, OutSize);
 
     if (Status == ERROR_SUCCESS) {
-      printf(" magic=0x%llX status=0x%X", Response->Magic,
-             Response->Status);
+      if (OutSize < (ULONG)FIELD_OFFSET(RESPONSE, Data) ||
+          OutSize > sizeof(Out)) {
+        printf(" invalid response length\n");
+        continue;
+      }
+      printf(" magic=0x%llX status=0x%X command=%u sequence=%llu data=%u",
+             Response->Magic, Response->Status, Response->Command,
+             Response->Sequence, Response->DataSize);
+      if (Response->Magic != RESP_MAGIC || Response->Command != CMD_PING ||
+          Response->Sequence != Request->Sequence ||
+          Response->DataSize > RESPONSE_DATA_SIZE ||
+          Response->DataSize > OutSize - (ULONG)FIELD_OFFSET(RESPONSE, Data)) {
+        printf(" invalid or stale response\n");
+        continue;
+      }
+      printf(Response->Status == 0 ? " ping OK\n" : " ping failed\n");
+      break;
     }
 
     printf("\n");
-
-    if (Status == ERROR_SUCCESS && Response->Magic == RESP_MAGIC) {
-      break;
-    }
   }
 
   CloseBlock(Block);

@@ -65,26 +65,26 @@ def main() -> int:
     mapper = ROOT / "mapper"
     tools = ROOT / "tools"
 
-    # The release and debug memory transports must share the same wire layout.
-    for tree in (src, debug):
+    # Each tree has its own response capacity; its client and reader must match.
+    for tree, response_size, data_size in ((src, 4096, 4040), (debug, 512, 352)):
         common = tree / "Common.h"
         for name, expected in (
             ("MAILBOX_SIZE", 0x2000),
             ("REQUEST_SIZE", 4096),
             ("RESPONSE_OFFSET", 0x1000),
-            ("RESPONSE_SIZE", 512),
-            ("RESPONSE_DATA_SIZE", 352),
+            ("RESPONSE_SIZE", response_size),
+            ("RESPONSE_DATA_SIZE", data_size),
             ("SW_SMI_VALUE", 0xD6),
         ):
             check_define(common, name, expected, failures)
 
-        client = tree / "Client.c"
-        for name, expected in (
-            ("REQUEST_SIZE", 4096),
-            ("RESPONSE_SIZE", 512),
-            ("RESPONSE_DATA_SIZE", 352),
-        ):
-            check_define(client, name, expected, failures)
+        for path in (tree / "Client.c", tree / "DbgRead.c"):
+            for name, expected in (
+                ("REQUEST_SIZE", 4096),
+                ("RESPONSE_SIZE", response_size),
+                ("RESPONSE_DATA_SIZE", data_size),
+            ):
+                check_define(path, name, expected, failures)
 
     check_define(tools / "WmiPingBench.c", "REQUEST_SIZE", 4096, failures)
     check_define(tools / "WmiPingBench.c", "RESPONSE_SIZE", 512, failures)
@@ -116,6 +116,7 @@ def main() -> int:
     transport_doc = ROOT / "docs" / "WMI_TRANSPORT.md"
     for phrase in (
         "`src/` memory API",
+        "| 4096 | bounded by request fields | 4096 | 4040 |",
         "| 4096 | bounded by request fields | 512 | 352 |",
         "`mapper/` control API",
         "| 4096 | 4000 | 512 | 464 |",

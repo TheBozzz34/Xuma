@@ -156,8 +156,8 @@ The shared protocol is defined in `Common.h` and mirrored in `Client.c`:
 - Request buffer: first `0x1000`
 - Response buffer: starts at offset `0x1000`
 - WMI request size: `4096` bytes
-- WMI response size: `512` bytes
-- `src/` response data capacity: `352` bytes
+- WMI response size: `4096` bytes in `src/`; `512` bytes in `src_dbg01/`
+- Response data capacity: `4040` bytes in `src/`; `352` bytes in `src_dbg01/`
 - SW SMI value: `0xD6`
 - WMI GUID: `A0C9F8DE-0B71-42A8-B967-E538EACB6F21`
 
@@ -559,7 +559,7 @@ and it is Boot Guard-class hardware verification.
 
 - The project is designed around firmware-based access, not a Windows kernel driver.
 - The SMM handler is event-driven; it only runs when an SMI is triggered.
-- `Client.c` chunks `src/` memory transfers to the 352-byte response data field; the mapper stages payload chunks up to 4000 bytes per WMI request.
+- `Client.c` chunks `src/` memory transfers to the 4040-byte response data field; the mapper stages payload chunks up to 4000 bytes per WMI request.
 - The debug tree is the best starting point when adapting the project to a new motherboard or firmware layout.
 - The mapper's payload hash uses FNV-1a 64-bit for integrity verification, not cryptographic authentication. Any user who can reach the WMI method can upload an arbitrary payload.
 - All memory copy and zero functions (`CopyMem`, `ZeroMem`, custom `memcpy`/`memset`) have been optimized to use QWORD (64-bit) wide memory accesses. This greatly improves bulk operation throughput while maintaining zero CRT dependency.
